@@ -78,19 +78,19 @@ const MyApp = ({ Component, pageProps: { session, ...pageProps } }: AppPropsWith
   return (
     <main className={clsx(poppins.className, 'h-full')}>
       <Head>
-        <title>{t('meta.title')}</title>
+        <title>split-pro-sec</title>
         <link rel="icon" href="/favicon.ico" />
-        <meta name="application-name" content={t('meta.application_name')} />
+        <meta name="application-name" content="split-pro-sec" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-title" content={t('meta.application_name')} />
+        <meta name="apple-mobile-web-app-title" content="split-pro-sec" />
         <meta name="description" content={t('meta.description')} />
         <meta name="format-detection" content="telephone=no" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="msapplication-config" content="/icons/browserconfig.xml" />
-        <meta name="msapplication-TileColor" content="#2B5797" />
+        <meta name="msapplication-TileColor" content="#10101b" />
         <meta name="msapplication-tap-highlight" content="no" />
 
-        <meta name="theme-color" content="#030711" />
+        <meta name="theme-color" content="#10101b" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
         <link rel="apple-touch-icon" href="/icons/ios/144.png" />
@@ -101,21 +101,18 @@ const MyApp = ({ Component, pageProps: { session, ...pageProps } }: AppPropsWith
         <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
         <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png" />
         <link rel="manifest" href="/manifest.json" />
-        <link rel="mask-icon" href="/icons/safari-pinned-tab.svg" color="#5bbad5" />
+        <link rel="mask-icon" href="/icons/safari-pinned-tab.svg" color="#624197" />
         <link rel="shortcut icon" href="/favicon.ico" />
 
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:url" content={baseUrl} />
-        <meta name="twitter:title" content={t('meta.application_name')} />
+        <meta name="twitter:title" content="split-pro-sec" />
         <meta name="twitter:description" content={t('meta.description')} />
-        <meta name="twitter:image" content={`${baseUrl}/og_banner.png`} />
-        <meta name="twitter:creator" content="@KM_Koushik_" />
         <meta property="og:type" content="website" />
-        <meta property="og:title" content={t('meta.application_name')} />
+        <meta property="og:title" content="split-pro-sec" />
         <meta property="og:description" content={t('meta.description')} />
-        <meta property="og:site_name" content={t('meta.application_name')} />
+        <meta property="og:site_name" content="split-pro-sec" />
         <meta property="og:url" content={baseUrl} />
-        <meta property="og:image" content={`${baseUrl}/og_banner.png`} />
       </Head>
       <SerwistProvider swUrl="/serwist/sw.js">
         <SessionProvider session={session}>

@@ -60,7 +60,6 @@
   "hero": {
     "add_expense_button": "Přidat výdaj",
     "star_github_button": "Dejte nám hvězdu na githubu",
-    "image_alt": "Náhled aplikace SplitPro",
     "title_rich": "Rozdělte si výdaje s přáteli <highlight>zdarma</highlight>.",
     "subtitle_rich": "<sourceLink>Open source</sourceLink> alternativa ke SplitWise."
   },

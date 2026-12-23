@@ -1,5 +1,5 @@
 {
-  description = "SplitPro development environment";
+  description = "split-pro-sec package, NixOS module and development environment";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
@@ -35,7 +35,6 @@
       baseVersion = (lib.importJSON ./package.json).version;
       date = self.lastModifiedDate or "19700101";
       version = "${baseVersion}-unstable-${builtins.substring 0 4 date}-${builtins.substring 4 2 date}-${builtins.substring 6 2 date}";
-      pnpmDepsHash = "sha256-QgIDb06iQvDNz/Znk9yH3W5tPwfu7X5w18Q60m+u4SM=";
 
       # nixpkgs keeps meta.doc, because its redirects.json lists the doc's anchors. Out of tree,
       # the doc would be built into the system manual, whose redirect check rejects the unknown
@@ -60,10 +59,10 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in
         rec {
-          split-pro = (pkgs.callPackage ./nix/package.nix { }).overrideAttrs (prev: {
-            inherit src version;
-            pnpmDeps = prev.pnpmDeps.overrideAttrs { outputHash = pnpmDepsHash; };
-          });
+          split-pro = (pkgs.callPackage ./nix/package.nix { inherit src; }).overrideAttrs {
+            inherit version;
+            __intentionallyOverridingVersion = true;
+          };
           default = split-pro;
         }
       );
@@ -95,7 +94,7 @@
           # without import from derivation (IFD).
           version =
             let
-              nixVersion = (pkgs.callPackage ./nix/package.nix { }).version;
+              nixVersion = (pkgs.callPackage ./nix/package.nix { inherit src; }).version;
             in
             pkgs.runCommand "split-pro-version-check" { } (
               if nixVersion == baseVersion then

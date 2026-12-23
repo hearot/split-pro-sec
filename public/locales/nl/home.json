@@ -60,7 +60,6 @@
   "hero": {
     "add_expense_button": "Voeg Uitgave Toe",
     "star_github_button": "Volg ons op github",
-    "image_alt": "Voorbeeld van de SplitPro-app",
     "title_rich": "Deel uitgaven met je vrienden, helemaal <highlight>gratis</highlight>.",
     "subtitle_rich": "Een <sourceLink>open source</sourceLink> alternatief voor SplitWise."
   },

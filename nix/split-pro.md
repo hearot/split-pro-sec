@@ -1,7 +1,8 @@
-# SplitPro {#module-services-split-pro}
+# split-pro-sec {#module-services-split-pro}
 
-[SplitPro](https://github.com/oss-apps/split-pro) is a self-hosted alternative to Splitwise
-for sharing expenses.
+This module packages [split-pro-sec](https://github.com/hearot/split-pro-sec), a fork of
+[SplitPro](https://github.com/oss-apps/split-pro). Import `inputs.split-pro-sec.nixosModules.default`
+from a pinned fork revision. Both the module and its default package come from that input.
 
 ## Basic usage {#module-services-split-pro-basic-usage}
 
@@ -46,6 +47,25 @@ or one of the `auth.*` OAuth providers.
 you provide `auth.secretFile` or disable `autoGenerateSecrets`. Web push keys are generated the
 same way when `pushNotifications.email` is set.
 
+With SMTP configured, the module generates a second key in
+`/var/lib/split-pro/verification-key`. To supply both keys explicitly, set
+`autoGenerateSecrets = false` and use two different files.
+
+```nix
+{
+  services.split-pro = {
+    autoGenerateSecrets = false;
+    auth.secretFile = "/run/secrets/split-pro/session";
+    auth.verificationKeyFile = "/run/secrets/split-pro/verification";
+  };
+}
+```
+
+Generate each value independently with `openssl rand -base64 32`. Use a runtime path
+string for the verification key. Inline values and Nix store paths are rejected. Keep
+one application instance. See [email sign-in](../docs/AUTHENTICATION.md#email-sign-in)
+for the effects of restarts and restores.
+
 ## Secrets {#module-services-split-pro-secrets}
 
 Every secret option `foo` has a matching `fooFile` option. Prefer the file option, because
@@ -62,8 +82,14 @@ By default (`database.createLocally = true`) the module creates a database and r
 `split-pro` on the local PostgreSQL and connects over the Unix socket in `/run/postgresql` with
 peer authentication. The connection uses the port from `services.postgresql.settings.port`. If
 you moved the socket with `unix_socket_directories`, set `database.socketDir` to match.
-It also configures [pg_cron](https://github.com/citusdata/pg_cron), which recurring expenses
-need (`database.configurePgCron`).
+With `database.configurePgCron`, the module sets up
+[pg_cron](https://github.com/citusdata/pg_cron) for recurring expenses. It copies the
+calendar zone to `splitpro.cron_timezone` on the application database, so the application
+role can calculate dates without membership in `pg_read_all_settings`.
+For roles created by the module, setup revokes the direct grant from previous releases.
+Setup fails if the role still has this privilege, including through inherited membership.
+The module disables superuser jobs by default for the whole PostgreSQL cluster. Check
+other scheduled tasks on shared servers before enabling this configuration.
 
 ### External database {#module-services-split-pro-database-external}
 
@@ -100,41 +126,23 @@ instead. A `DATABASE_URL` from `environmentFiles` takes precedence over `databas
 In that URL, percent-encode special characters in the user name and password (`@` is `%40`,
 `/` is `%2F`). The module does that for you with `database.host`.
 
-The server must load pg_cron, point `cron.database_name` at the SplitPro database and run jobs
-in background workers. These are the settings the module applies to a local server:
+Follow the [external PostgreSQL setup](../docs/CONFIGURATION.md#external-postgresql-prerequisites-pg_cron)
+before starting the service. Example settings for a dedicated server follow.
 
 ```ini
 shared_preload_libraries = 'pg_cron'
 cron.database_name = 'splitpro'
 cron.timezone = 'UTC'               # the time zone recurrence.time is interpreted in
 cron.use_background_workers = on
+cron.enable_superuser_jobs = off
 cron.max_running_jobs = 8
 max_worker_processes = 24           # must exceed cron.max_running_jobs plus other workers
 ```
 
-Without `cron.use_background_workers`, pg_cron opens a new connection to the server for every
-job, which fails on servers that require a password. SplitPro then still starts and schedules
-recurring expenses, but they are never created. If you keep the default, pg_cron connects to
-`cron.host` (TCP `localhost` by default) as the SplitPro role, and that connection must work
-without a password. Either add a `pg_hba.conf` `host` rule that trusts that role on loopback, or
-add a `.pgpass` entry for the system user that PostgreSQL runs as.
-
-Changing these settings requires a server restart. Then, as a superuser, run:
-
-```sql
-CREATE EXTENSION IF NOT EXISTS pg_cron;
-GRANT USAGE ON SCHEMA cron TO splitpro;
-GRANT EXECUTE ON FUNCTION cron.alter_job(bigint, text, text, text, text, boolean) TO splitpro;
-GRANT UPDATE (schedule), REFERENCES (jobid) ON cron.job TO splitpro;
-GRANT pg_read_all_settings TO splitpro;
-```
-
-pg_cron already lets every role read `cron.job` and `cron.job_run_details`. The app also changes
-schedules with `cron.alter_job`. pg_cron revokes that function from public, but the function
-still only changes jobs that belong to the caller. The app's migrations rewrite
-`cron.job.schedule` and add a foreign key to `cron.job(jobid)`. Finally, the app reads
-`cron.timezone` to work out calendar dates, and pg_cron lets only superusers and members of
-`pg_read_all_settings` read it.
+Background workers let jobs run without a separate passwordless connection. On an external
+server, restart PostgreSQL after changing the zone and have the administrator copy the new
+value to the application database before reconnecting SplitPro. Repeat this step after a
+restore. Remove any existing grant of `pg_read_all_settings` from the dedicated role.
 
 If that server is this machine's `services.postgresql`, but this module doesn't create the
 database, set `database.configurePgCron = true` and the module does this setup for you. Also set
@@ -143,7 +151,8 @@ database, set `database.configurePgCron = true` and the module does this setup f
 doesn't read them from `DATABASE_URL`. Remove any `pg_cron` entry
 you already have in `services.postgresql.settings.shared_preload_libraries`.
 
-Recurring expenses run at `recurrence.time` in `recurrence.timeZone` (pg_cron's `cron.timezone`).
+Recurring expenses run at `recurrence.time` in pg_cron's `cron.timezone`.
+`recurrence.timeZone` sets that zone only when the module configures pg_cron.
 
 ## Migrating from the Docker image {#module-services-split-pro-migrating}
 

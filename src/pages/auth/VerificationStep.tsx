@@ -1,118 +1,136 @@
-// oxlint-disable no-html-link-for-pages
-import { zodResolver } from '@hookform/resolvers/zod';
-import { REGEXP_ONLY_DIGITS_AND_CHARS } from 'input-otp';
-import { type TFunction, useTranslation } from 'next-i18next';
-import { type FC, useCallback, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
-import { z } from 'zod';
+import { REGEXP_ONLY_DIGITS } from 'input-otp';
+import { useTranslation } from 'next-i18next';
+import { type FC, type FormEvent, useState } from 'react';
+
 import { Button } from '~/components/ui/button';
-import { Form, FormControl, FormField, FormItem, FormMessage } from '~/components/ui/form';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '~/components/ui/input-otp';
-
-const otpSchema = (t: TFunction) =>
-  z.object({
-    otp: z
-      .string({
-        error: (issue) => (undefined === issue.input ? t('errors.otp_required') : undefined),
-      })
-      .length(5, { message: t('errors.otp_invalid') }),
-  });
-
-type OTPFormValues = z.infer<ReturnType<typeof otpSchema>>;
+import { type EmailChallenge, postEmail } from '~/utils/emailSignIn';
 
 interface VerificationStepProps {
   feedbackEmail?: string;
-  email: string;
-  callbackUrl?: string;
+  challenge: EmailChallenge;
+  onBack: () => void;
 }
 
-const VerificationStep: FC<VerificationStepProps> = ({ feedbackEmail, email, callbackUrl }) => {
+const VerificationStep: FC<VerificationStepProps> = ({ feedbackEmail, challenge, onBack }) => {
   const { t } = useTranslation();
+  const [code, setCode] = useState('');
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState('');
 
-  const otpForm = useForm<OTPFormValues>({
-    resolver: zodResolver(otpSchema(t)),
-  });
+  // This component lives in pages/ and can also be requested without sign-in state.
+  if (!challenge) {
+    return null;
+  }
 
-  const onOTPSubmit = useCallback(() => {
-    if (!email) {
-      toast.error(t('errors.email_invalid'));
+  const { email, callbackUrl, linkToken, mailLimited } = challenge;
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending) {
       return;
     }
-
-    const otp = otpForm.getValues().otp;
-    const params = new URLSearchParams({
-      email,
-      token: otp,
-    });
-
-    if (callbackUrl) {
-      params.append('callbackUrl', callbackUrl);
+    if (!linkToken && !/^[0-9]{8}$/.test(code)) {
+      setNotice(t('errors.otp_invalid'));
+      return;
     }
-
-    window.location.href = `/api/auth/callback/email?${params.toString()}`;
-  }, [email, otpForm, callbackUrl, t]);
-
-  const feedbackEmailLink = useMemo(() => `mailto:${feedbackEmail}`, [feedbackEmail]);
+    setPending(true);
+    setNotice('');
+    const response = await postEmail(email, callbackUrl, linkToken ?? code);
+    if (200 === response.status) {
+      window.location.replace(response.url ?? callbackUrl);
+      return;
+    }
+    setPending(false);
+    if (429 === response.status) {
+      setNotice(
+        response.minutes
+          ? t('auth.retry_minutes', { minutes: response.minutes })
+          : t('auth.attempts_limited'),
+      );
+      return;
+    }
+    setCode('');
+    setNotice(t(400 === response.status ? 'auth.invalid_link' : 'auth.unavailable'));
+  };
 
   return (
-    <>
-      <main className="flex h-full flex-col justify-center lg:justify-normal">
-        <div className="flex flex-col items-center lg:mt-20">
-          <div className="mb-10 flex items-center gap-4">
-            <p className="text-primary text-3xl">SplitPro</p>
-          </div>
-          <p className="mt-6 w-[300px] text-center text-sm">{t('auth.otp_sent')}</p>
-          <Form {...otpForm}>
-            <form onSubmit={otpForm.handleSubmit(onOTPSubmit)} className="mt-6 space-y-8">
-              <FormField control={otpForm.control} name="otp" render={OTPInput} />
+    <section className="flex min-h-full flex-col items-center justify-center px-3 py-8 lg:justify-start lg:pt-20">
+      <div className="w-full max-w-[300px] text-center">
+        <p className="text-primary text-3xl">split-pro-sec</p>
+        <h1 className="mt-8 text-xl font-medium">
+          {linkToken ? t('auth.confirm_link') : t('auth.check_inbox')}
+        </h1>
+        <p className="mt-3 text-sm wrap-anywhere">
+          {linkToken ? t('auth.confirm_address', { email }) : t('auth.code_instructions')}
+        </p>
+        {mailLimited && (
+          <p role="alert" className="mt-4 text-sm">
+            {t('auth.mail_limited')}
+            {challenge.retryMinutes
+              ? ` ${t('auth.retry_minutes', { minutes: challenge.retryMinutes })}`
+              : null}
+          </p>
+        )}
 
-              <Button className="mt-6 w-[300px] bg-white hover:bg-gray-100 focus:bg-gray-100">
-                {t('actions.submit')}
-              </Button>
-            </form>
-          </Form>
-
-          {feedbackEmail && (
-            <p className="text-muted-foreground mt-6 w-[300px] text-center text-sm">
-              {t('auth.trouble_logging_in')}
-              <br />
-              {/* oxlint-disable-next-line next/no-html-link-for-pages */}
-              <a className="underline" href={feedbackEmailLink}>
-                {feedbackEmail ?? ''}
-              </a>
+        <form method="post" onSubmit={submit} className="mt-6 space-y-5">
+          {!linkToken && (
+            <InputOTP
+              aria-label={t('auth.otp_label')}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              maxLength={8}
+              pattern={REGEXP_ONLY_DIGITS}
+              pasteTransformer={(value) => value.replace(/[\s-]/g, '')}
+              autoFocus
+              value={code}
+              readOnly={pending}
+              onChange={setCode}
+              containerClassName="justify-center"
+            >
+              {[0, 4].map((start) => (
+                <InputOTPGroup key={start}>
+                  {[0, 1, 2, 3].map((index) => (
+                    <InputOTPSlot
+                      key={index}
+                      className="w-[min(10vw,36px)] text-lg tabular-nums"
+                      index={start + index}
+                    />
+                  ))}
+                </InputOTPGroup>
+              ))}
+            </InputOTP>
+          )}
+          <p className="text-muted-foreground text-sm">{t('auth.expiry')}</p>
+          {notice && (
+            <p role="alert" className="text-sm">
+              {notice}
             </p>
           )}
-        </div>
-      </main>
-    </>
+          <Button className="w-full" type="submit" disabled={pending}>
+            {pending ? t('auth.checking') : t('auth.confirm_link')}
+          </Button>
+        </form>
+
+        <Button
+          className="mt-3 w-full"
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={onBack}
+        >
+          {t('auth.start_again')}
+        </Button>
+        {feedbackEmail && (
+          <p className="text-muted-foreground mt-6 text-sm">
+            {t('auth.trouble_logging_in')}{' '}
+            <a className="underline" href={`mailto:${feedbackEmail}`}>
+              {feedbackEmail}
+            </a>
+          </p>
+        )}
+      </div>
+    </section>
   );
 };
-
-// @ts-expect-error form types are not very handy
-const OTPInput = ({ field }) => (
-  <FormItem>
-    <FormControl>
-      <InputOTP
-        className="w-[300px]"
-        maxLength={5}
-        pattern={REGEXP_ONLY_DIGITS_AND_CHARS}
-        inputMode="text"
-        autoFocus
-        {...field}
-      >
-        <InputOTPGroup>
-          <InputOTPSlot className="w-[60px]" index={0} />
-          <InputOTPSlot className="w-[60px]" index={1} />
-          <InputOTPSlot className="w-[60px]" index={2} />
-          <InputOTPSlot className="w-[60px]" index={3} />
-          <InputOTPSlot className="w-[60px]" index={4} />
-        </InputOTPGroup>
-      </InputOTP>
-    </FormControl>
-
-    <FormMessage />
-  </FormItem>
-);
 
 export default VerificationStep;

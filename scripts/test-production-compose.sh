@@ -5,9 +5,9 @@ usage() {
   cat <<'EOF'
 Usage: bash scripts/test-production-compose.sh [--e2e] [--image IMAGE] [--timeout SECONDS]
 
-Build both repository images and smoke-test the production Compose stack.
+Build split-pro-sec from this checkout and smoke-test the production Compose stack.
   --e2e              Also run the existing Chromium E2E suite (requires pnpm and Chromium).
-  --image IMAGE      Pull and test this image instead of building the checkout.
+  --image IMAGE      Pull this application image for the test. PostgreSQL still builds locally.
   --timeout SECONDS  Maximum wait for healthy services per startup (default: 180).
 
 Requires Docker with Compose 2.24.4+ and curl. Uses disposable volumes and loopback ports.
@@ -195,7 +195,7 @@ check_migrations() {
 }
 
 printf '%s\n' 'Starting fresh production stack...'
-compose up --wait --wait-timeout "$timeout"
+compose up --no-build --wait --wait-timeout "$timeout"
 binding="$(compose port splitpro 3000)"
 http_port="${binding##*:}"
 base_url="http://127.0.0.1:$http_port"
@@ -209,7 +209,7 @@ compose exec -T splitpro node -e \
 printf '%s\n' 'Recreating containers with their persistent volumes...'
 # Pin the assigned HTTP port and set the exact public auth URL for the E2E run.
 compose down
-compose up --wait --wait-timeout "$timeout"
+compose up --no-build --wait --wait-timeout "$timeout"
 check_http
 check_migrations
 assert_equal "$schema_version" "$initial_version" 'Application migration version persists'

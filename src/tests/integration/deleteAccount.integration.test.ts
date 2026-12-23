@@ -1,11 +1,66 @@
+import { env } from '~/env';
 import { deleteAccount } from '~/server/api/services/deleteAccount';
+import { consumeEmailVerification, requestEmailVerification } from '~/server/emailVerification';
 import { createDatabaseUser } from '~/tests/helpers/databaseFactories';
 
-import { db } from './database';
+import { createConcurrentClient, db } from './database';
 import { accountingSnapshot, testGroup, testScenario, testUser } from './factories';
 import { callerFor } from './trpc';
 
+jest.mock('~/server/mailer', () => ({ sendSignUpEmail: jest.fn().mockResolvedValue(true) }));
+
 describe('account deletion', () => {
+  it.each(['send', 'check'])(
+    'clears a sign-in %s committed after deletion took its first snapshot',
+    async (action) => {
+      const email = 'owner@example.test';
+      const owner = await createDatabaseUser(db, { email });
+      const key = jest.replaceProperty(env, 'VERIFICATION_KEY', 'x'.repeat(32));
+      const url = jest.replaceProperty(env, 'NEXTAUTH_URL', 'https://split.example.test');
+      const client = createConcurrentClient();
+      let interleaved = false;
+      // Interleave two real connections without timers. Pause deletion after its first read.
+      const deleting = client.$extends({
+        query: {
+          user: {
+            async findUniqueOrThrow({ args, query }) {
+              const user = await query(args);
+              if (!interleaved) {
+                interleaved = true;
+                if ('send' === action) {
+                  expect(await requestEmailVerification(email, '/balances')).toBe('ok');
+                } else {
+                  expect(await consumeEmailVerification(email, 'malformed')).toEqual({
+                    result: 'invalid',
+                  });
+                }
+                expect(await db.emailVerification.count()).toBe(1);
+                expect(await db.emailVerificationEvent.count()).toBe('send' === action ? 1 : 2);
+              }
+              return user;
+            },
+          },
+        },
+      });
+      try {
+        if ('check' === action) {
+          expect(await requestEmailVerification(email, '/balances')).toBe('ok');
+        }
+        await deleteAccount(deleting as unknown as typeof db, owner.id);
+        expect(interleaved).toBe(true);
+        expect(await db.emailVerification.count()).toBe(0);
+        expect(await db.emailVerificationEvent.count()).toBe(0);
+        expect(
+          (await db.user.findUniqueOrThrow({ where: { id: owner.id } })).deletedAt,
+        ).not.toBeNull();
+      } finally {
+        url.restore();
+        key.restore();
+        await client.$disconnect();
+      }
+    },
+  );
+
   it.each([false, true])(
     'removes local avatars only when no shared record uses them (shared=%s)',
     async (shared) => {

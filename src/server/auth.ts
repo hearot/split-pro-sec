@@ -12,8 +12,7 @@ import { db } from '~/server/db';
 import { sanitiseAdapterAccount } from '~/server/authAccount';
 import { parseEnvBoolean } from '~/utils/env';
 
-import { mailServerConfig, sendSignUpEmail } from './mailer';
-import { getBaseUrl } from '~/utils/api';
+import { mailServerConfig } from './mailer';
 import type { OAuthConfig } from 'next-auth/providers/oauth';
 
 /**
@@ -57,6 +56,12 @@ const SplitProPrismaAdapter = (...args: Parameters<typeof PrismaAdapter>): Adapt
 
   return {
     ...prismaAdapter,
+    // The static POST routes own all email challenges.
+    // Reject legacy links via the catch-all route even on an upgraded database.
+    createVerificationToken: () => {
+      throw new Error('Use the email sign-in route');
+    },
+    useVerificationToken: () => null,
     deleteSession: async (sessionToken) => {
       // Account deletion already revokes sessions before the browser signs out.
       await db.session.deleteMany({ where: { sessionToken } });
@@ -109,6 +114,10 @@ const SplitProPrismaAdapter = (...args: Parameters<typeof PrismaAdapter>): Adapt
  * @see https://next-auth.js.org/configuration/options
  */
 export const authOptions: NextAuthOptions = {
+  logger: {
+    // Adapter errors can include the full parameters of a database query.
+    error: (code) => console.error('Authentication failed', code),
+  },
   pages: {
     signIn: '/auth/signin',
   },
@@ -137,17 +146,7 @@ export const authOptions: NextAuthOptions = {
         }
       }
 
-      if (email?.verificationRequest && env.DISABLE_EMAIL_SIGNUP) {
-        const existingUser = await db.user.findUnique({
-          where: { email: user.email },
-        });
-
-        if (!existingUser) {
-          return `${getBaseUrl()}/auth/signin?error=SignupDisabled`;
-        }
-      }
-
-      return true;
+      return !email?.verificationRequest;
     },
   },
   adapter: SplitProPrismaAdapter(db),
@@ -221,14 +220,9 @@ function getProviders() {
       EmailProvider({
         from: env.FROM_EMAIL,
         server: mailServerConfig,
-        async sendVerificationRequest({ identifier: email, url, token }) {
-          const result = await sendSignUpEmail(email, url, token);
-          if (!result) {
-            throw new Error('Failed to send email');
-          }
-        },
-        generateVerificationToken() {
-          return Math.random().toString(36).substring(2, 7).toLowerCase();
+        maxAge: 600,
+        async sendVerificationRequest() {
+          throw new Error('Use the email sign-in route');
         },
       }),
     );
@@ -301,6 +295,17 @@ function getProviders() {
  */
 export function validateAuthEnv() {
   console.log('Validating auth env');
+  if (
+    env.EMAIL_SERVER_HOST &&
+    (!env.NEXTAUTH_SECRET ||
+      !env.VERIFICATION_KEY ||
+      32 > Buffer.byteLength(env.VERIFICATION_KEY.trim()) ||
+      env.VERIFICATION_KEY === env.NEXTAUTH_SECRET)
+  ) {
+    throw new Error(
+      'Email sign-in requires NEXTAUTH_SECRET and a separate VERIFICATION_KEY of at least 32 bytes',
+    );
+  }
   if (!parseEnvBoolean(process.env.SKIP_ENV_VALIDATION)) {
     const providers = getProviders();
     const oauthProviders = providers.filter((provider) => 'oauth' === provider.type);
@@ -313,7 +318,7 @@ export function validateAuthEnv() {
 
     if (0 === providers.length) {
       throw new Error(
-        'No authentication providers are configured, at least one is required. Learn more here: https://github.com/oss-apps/split-pro?tab=readme-ov-file#setting-up-the-environment',
+        'Configure at least one authentication provider. See docs/AUTHENTICATION.md.',
       );
     }
   }

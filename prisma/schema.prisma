@@ -94,6 +94,31 @@ model VerificationToken {
   @@schema("public")
 }
 
+// One pending pair per normalized address. A signup has no user until NextAuth accepts it.
+model EmailVerification {
+  addressKey String   @id
+  requestId  String
+  userId     Int?
+  codeMac    Bytes
+  linkMac    Bytes
+  expiresAt  DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@schema("public")
+}
+
+// Separate from the pending pair so resending, consuming and restarting preserve both quotas.
+model EmailVerificationEvent {
+  id         BigInt   @id @default(autoincrement())
+  addressKey String
+  isSend     Boolean
+  occurredAt DateTime @db.Timestamptz(3)
+
+  @@index([addressKey, isSend, occurredAt])
+  @@index([occurredAt])
+  @@schema("public")
+}
+
 // Deprecated in favor of BalanceView. Kept to preserve existing data for now.
 model Balance {
   userId                Int

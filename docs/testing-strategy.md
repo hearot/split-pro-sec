@@ -27,28 +27,67 @@ PostgreSQL with the same launcher used locally.
 Pass arguments directly to pnpm scripts: an extra `--` is forwarded to Playwright and stops
 option parsing. `pnpm test:e2e --list` lists tests without starting a server.
 
+## Email and local image checks
+
+The [email test](../tests/e2e/email-signin.spec.ts) uses an anonymous browser and a
+loopback SMTP sink with STARTTLS. Use a disposable instance with a fresh database
+ending in `_test` and a temporary upload directory. Keep the ports private. Never
+point these tests at an existing mailbox, development database or production instance.
+
+1. Generate a temporary test certificate for `127.0.0.1` in a private directory outside the checkout.
+
+   ```sh
+   umask 077
+   scratch=$(mktemp -d)
+   export E2E_SMTP_CERT="$scratch/cert.pem" E2E_SMTP_KEY="$scratch/key.pem"
+   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+     -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
+     -keyout "$E2E_SMTP_KEY" -out "$E2E_SMTP_CERT"
+   ```
+
+2. Set `E2E_BASE_URL=http://127.0.0.1:3176`, `E2E_DATABASE_URL` to the local test database,
+   `EMAIL_SERVER_HOST=127.0.0.1` and `EMAIL_SERVER_PORT=2465` for both processes. Run the
+   built server with matching `NEXTAUTH_URL` and `DATABASE_URL`, `PORT=3176`,
+   `HOSTNAME=127.0.0.1`, `NODE_EXTRA_CA_CERTS="$E2E_SMTP_CERT"`,
+   `FROM_EMAIL=sender@example.test`, `DISABLE_EMAIL_SIGNUP=true`, and independent temporary
+   `NEXTAUTH_SECRET` and `VERIFICATION_KEY`. Leave SMTP credentials unset.
+3. Wait for `/api/readyz` and run the checks from the same network namespace.
+
+   ```sh
+   E2E_EXTERNAL_SERVER=1 E2E_SMTP_TEST=1 E2E_TEMP_UPLOADS=1 \
+     pnpm exec playwright test --project=chromium --workers=1
+   ```
+
+The browser verifies both forms of email sign-in, a clean address bar and uncached
+authentication requests. The [image check](../tests/e2e/local-images.spec.ts) uploads
+a bundled image, verifies its avatar, receipt and thumbnail, and confirms that the
+optimizer is disabled. Discard the temporary database, test keys and uploads afterwards.
+
 ## Production Docker Compose tests
 
 ```bash
 pnpm test:docker                  # Build this checkout and run smoke checks
 pnpm test:docker --e2e            # Also run the existing Chromium suite against the image
-pnpm test:docker --image ossapps/splitpro:latest
+pnpm test:docker --image "$TEST_IMAGE"  # Optional trusted application image to pull
 pnpm test:docker --timeout 300    # Allow slower container startup (seconds per startup)
 ```
 
 Smoke-only runs also work without local Node dependencies:
 `bash scripts/test-production-compose.sh`. Both forms work inside or outside `nix develop`.
-Install Docker with Compose 2.24.4+ and curl, and ensure the current user can access a running
+Install Git, Docker with Compose 2.24.4+ and curl, and ensure the current user can access a running
 Docker daemon. E2E additionally requires `pnpm install --frozen-lockfile` and Chromium installed
 with `pnpm exec playwright install chromium` (CI uses `--with-deps`).
 
-Both repository images are built: the app's `Dockerfile` and `docker/postgres/Dockerfile`.
-PostgreSQL build arguments are derived from the production Compose image tag, so the test
-uses its configured version rather than the database Dockerfile's default arguments.
-`--image` replaces only the app build with a pulled image; the database is still built locally.
+Production Compose builds split-pro-sec from the checkout root. The test harness builds
+the same `Dockerfile` explicitly under a unique local tag. Set `TEST_IMAGE` to a trusted
+registry image reference when using the optional `--image` command above. This skips
+the app build and pulls that image. Both modes build `docker/postgres/Dockerfile` locally
+with the database version from the production Compose file.
 
 The script layers `docker/test/production.override.yml` over the actual production Compose
-file. It uses generated configuration, unique project/container names, fresh named volumes,
+file. The override clears the production build context because paths in the test stack
+resolve relative to a temporary directory. Both starts use `--no-build` and the selected
+image. The harness uses generated configuration, unique project/container names, fresh named volumes,
 and dynamic loopback-only ports. It does not load the checkout's `.env` into the stack or
 inherit application/Compose environment overrides. Production Compose explicitly binds the
 app to `0.0.0.0` and probes IPv4 loopback so health checks and published ports reach the app.
@@ -87,6 +126,11 @@ name configured, wait for startup, and deploy Prisma migrations. Docker is used 
 `nix develop` uses native PostgreSQL and keeps its state under `.direnv/test-postgres-<port>`.
 The Nix runtime supplies Chromium's Linux libraries; install the browser once with the command
 above. Re-enter `nix develop` after changing the flake.
+
+The calendar integration suite uses the disposable cluster's administrator to create a
+temporary, restricted role inside a transaction. It tests the date-only backfill, upgrades
+from 2.2.0 and duplicate prevention without `pg_read_all_settings`. The role and schema
+changes roll back with each case.
 
 | Suite       | Environment variable | Default port | Default database        |
 | ----------- | -------------------- | ------------ | ----------------------- |

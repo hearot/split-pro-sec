@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { db } from '~/server/db';
 import { env } from '~/env';
 
+import { migrationStatements } from './recurrenceMigration';
+
 /*
  * Excluded from output tracing, because the Dockerfile and nix/package.nix copy the migrations
  * next to server.js themselves.
@@ -42,18 +44,23 @@ export async function runDbMigrations() {
   }
 
   const dbMigrations: {
-    id: string;
-    checksum: string;
-    finished_at: string;
     migration_name: string;
-    logs: string | null;
-    rolled_back_at: string | null;
-    started_at: string;
-    applied_steps_count: number;
+    finished_at: Date | null;
+    rolled_back_at: Date | null;
   }[] = await db.$queryRaw`
-    SELECT *
+    SELECT migration_name, finished_at, rolled_back_at
     FROM _prisma_migrations
   `;
+
+  // A failed Prisma deployment can leave partially applied DDL. Check the entire ledger first.
+  const unfinished = dbMigrations.find(
+    (migration) => null === migration.finished_at && null === migration.rolled_back_at,
+  );
+  if (unfinished) {
+    throw new Error(
+      `Incomplete Prisma migration ${unfinished.migration_name}. Check the database before retrying.`,
+    );
+  }
 
   const localMigrations = walkMigrationDirectory();
 
@@ -83,15 +90,12 @@ export async function runDbMigrations() {
       );
 
       // ExecuteRawUnsafe cannot insert multiple commands into a prepared statement
-      const migrationStatements = migrationContents
-        .split(';\n\n')
-        .map((stmt) => `${stmt.trim()};`)
-        .filter((stmt) => stmt.length > 0);
+      const statements = migrationStatements(localMigrationName, migrationContents);
 
       // Prisma migrations and their transactions must remain ordered and stop on first failure.
       // oxlint-disable no-await-in-loop
       const ops = [
-        ...migrationStatements.map((stmt) => db.$executeRawUnsafe(stmt)),
+        ...statements.map((stmt) => db.$executeRawUnsafe(stmt)),
         db.$executeRawUnsafe(`
           INSERT INTO _prisma_migrations (
             id,
@@ -127,13 +131,9 @@ export async function runDbMigrations() {
 }
 
 function walkMigrationDirectory() {
-  return readdirSync(migrationsPath).reduce<string[]>((migrations, file) => {
-    const dirPath = join(migrationsPath, file);
-    if (statSync(dirPath).isDirectory()) {
-      migrations.push(file);
-    }
-    return migrations;
-  }, []);
+  return readdirSync(migrationsPath)
+    .filter((file) => statSync(join(migrationsPath, file)).isDirectory())
+    .sort();
 }
 
 async function computeHash(content: string) {

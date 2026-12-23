@@ -60,7 +60,6 @@
   "hero": {
     "add_expense_button": "Dodaj Wydatek",
     "star_github_button": "Zostaw gwiazdkę",
-    "image_alt": "Podgląd aplikacji SplitPro",
     "title_rich": "Dziel wydatki ze znajomymi <highlight>za darmo</highlight>.",
     "subtitle_rich": "<sourceLink>Otwartoźródłowa</sourceLink> alternatywa dla SplitWise."
   },

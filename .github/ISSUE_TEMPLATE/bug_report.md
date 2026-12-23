@@ -24,7 +24,7 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **App version**
-Please post here the tagged release you are using (1.5.3, 1.4.0 etc) or the commit hash if building from source. Issues about splitpro.app go to https://github.com/oss-apps/split-pro-cloud/issues.
+Which split-pro-sec release or commit are you using? Include the deployment method and omit private data.
 
 **Desktop (please complete the following information):**
  - OS: [e.g. iOS]

@@ -44,9 +44,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
       >
         <nav className="item-center -ml-[170px] hidden w-[170px] shrink-0 px-4 py-4 lg:flex lg:flex-col lg:gap-2">
           <Link href="/balances" className="mb-8 flex items-center gap-2">
-            <span className="text-xl font-medium">
-              {t?.('meta.application_name') ?? 'SplitPro'}
-            </span>
+            <span className="text-xl font-medium">split-pro-sec</span>
           </Link>
           <NavItemDesktop
             title={t?.('navigation.balances') ?? 'Balances'}
@@ -153,8 +151,10 @@ const NavItem: React.FC<NavItemProps> = ({ title, Icon, link, currentPath }) => 
       href={link}
       className={clsx('flex w-32 flex-col items-center justify-between gap-2 py-4')}
     >
-      <Icon className={clsx('h-7 w-7', isActive ? 'text-cyan-500' : 'text-gray-600')} />
-      <span className={clsx('text-xs', isActive ? 'font-medium text-cyan-500' : 'text-gray-500')}>
+      <Icon className={clsx('h-7 w-7', isActive ? 'text-primary' : 'text-muted-foreground')} />
+      <span
+        className={clsx('text-xs', isActive ? 'text-primary font-medium' : 'text-muted-foreground')}
+      >
         {title}
       </span>
     </Link>
@@ -166,9 +166,12 @@ const NavItemDesktop: React.FC<NavItemProps> = ({ title, Icon, link, currentPath
 
   return (
     <Link href={link} className={clsx('flex w-[150px] items-center gap-2 py-4')}>
-      <Icon className={clsx('h-7 w-7', isActive ? 'text-cyan-500' : 'text-gray-600')} />
+      <Icon className={clsx('h-7 w-7', isActive ? 'text-primary' : 'text-muted-foreground')} />
       <span
-        className={clsx('capitalize', isActive ? 'font-medium text-cyan-500' : 'text-gray-500')}
+        className={clsx(
+          'capitalize',
+          isActive ? 'text-primary font-medium' : 'text-muted-foreground',
+        )}
       >
         {title}
       </span>

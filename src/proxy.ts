@@ -1,6 +1,8 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { getSupportedLanguages } from '~/utils/i18n/client';
 
 const PUBLIC_FILE = /\.(.*)$/;
+const locales = new Set(getSupportedLanguages().map(({ code }) => code));
 
 export function proxy(req: NextRequest) {
   if (
@@ -18,7 +20,9 @@ export function proxy(req: NextRequest) {
   }
 
   if (req.nextUrl.locale === 'default') {
-    const locale = req.cookies.get('NEXT_LOCALE')?.value ?? 'en';
+    // Fragments survive redirects. Keep the entire path on this origin.
+    const preference = req.cookies.get('NEXT_LOCALE')?.value;
+    const locale = preference && locales.has(preference) ? preference : 'en';
 
     return NextResponse.redirect(
       new URL(`/${locale}${req.nextUrl.pathname}${req.nextUrl.search}`, req.url),

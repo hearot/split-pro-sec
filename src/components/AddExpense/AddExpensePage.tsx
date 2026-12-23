@@ -367,7 +367,7 @@ export const AddOrEditExpensePage: React.FC<{
             <div className="grid h-20 grid-cols-[73px_minmax(0,1fr)] items-start gap-2">
               <button
                 type="button"
-                className="ring-offset-background flex h-10 w-full items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-hidden"
+                className="ring-offset-background focus-visible:ring-ring flex h-10 w-full items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-hidden"
                 aria-label={t('comments.initial_label')}
                 title={t('comments.initial_label')}
                 aria-expanded={showInitialComment}

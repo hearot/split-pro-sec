@@ -1,12 +1,12 @@
 {
-  "theme_color": "#ffffff",
-  "background_color": "#ffffff",
+  "theme_color": "#10101b",
+  "background_color": "#10101b",
   "display": "standalone",
   "scope": "/",
   "start_url": "/balances",
-  "name": "SplitPro",
-  "short_name": "SplitPro",
-  "description": "Split Expenses with your friends for free",
+  "name": "split-pro-sec",
+  "short_name": "split-pro-sec",
+  "description": "Share expenses and settle balances with friends.",
   "icons": [
     {
       "src": "/icon-192x192.png",

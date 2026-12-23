@@ -15,6 +15,7 @@ import { AppError } from '~/server/api/appError';
 import { generateApiKey } from '~/server/api/apiKey';
 import { balanceProcedure, createTRPCRouter, protectedProcedure } from '~/server/api/trpc';
 import { db } from '~/server/db';
+import { normalizeEmail } from '~/server/emailVerification';
 import { deleteAccount } from '~/server/api/services/deleteAccount';
 import { sendFeedbackEmail, sendInviteEmail } from '~/server/mailer';
 import { SplitwiseGroupSchema, SplitwiseUserSchema } from '~/types';
@@ -122,11 +123,23 @@ export const userMethods = {
   }),
 
   inviteFriend: protectedProcedure
-    .input(z.object({ email: z.string(), sendInviteEmail: z.boolean().optional() }))
+    .input(
+      z.object({
+        email: z.string().transform(normalizeEmail).pipe(z.string()),
+        sendInviteEmail: z.boolean().optional(),
+      }),
+    )
     .mutation(async ({ input, ctx: { session } }) => {
-      // Upsert avoids a find-then-create race where two concurrent invites for the same brand-new email both miss the lookup and hit the unique constraint.
+      // Reuse an unambiguous legacy spelling without changing the identity of imported users.
+      const [existing, duplicate] = await db.$queryRaw<{ email: string; deletedAt: Date | null }[]>`
+        SELECT email, "deletedAt" FROM "User"
+        WHERE lower(btrim(email) COLLATE "C") = ${input.email} LIMIT 2
+      `;
+      if (duplicate || existing?.deletedAt) {
+        throw new TRPCError({ code: 'CONFLICT', message: 'Cannot resolve this address.' });
+      }
       const user = await db.user.upsert({
-        where: { email: input.email },
+        where: { email: existing?.email ?? input.email },
         update: {},
         create: {
           email: input.email,
@@ -155,8 +168,8 @@ export const userMethods = {
         let sent = false;
         try {
           sent = await sendInviteEmail(input.email, session.user.name ?? session.user.email ?? '');
-        } catch (err) {
-          console.error('Error sending invite email to user', user.id, err);
+        } catch {
+          console.error('Could not send invitation');
         }
         if (!sent) {
           throwInviteError(

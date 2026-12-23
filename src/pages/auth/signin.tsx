@@ -29,6 +29,7 @@ import { Input } from '~/components/ui/input';
 import { LoadingSpinner } from '~/components/ui/spinner';
 import { env } from '~/env';
 import { getServerAuthSession } from '~/server/auth';
+import { type EmailChallenge, localCallback, postEmail, takeEmailLink } from '~/utils/emailSignIn';
 import { customServerSideTranslations } from '~/utils/i18n/server';
 import VerificationStep from './VerificationStep';
 
@@ -51,6 +52,7 @@ const emailSchema = (t: TFunction) =>
       .string({
         error: (issue) => (undefined === issue.input ? t('errors.email_required') : undefined),
       })
+      .trim()
       .email({ message: t('errors.email_invalid') }),
   });
 
@@ -60,12 +62,21 @@ const Home: NextPage<{
   error: string;
   feedbackEmail: string;
   providers: ClientSafeProvider[];
-  callbackUrl?: string;
+  callbackUrl: string;
   oauthAutoRedirect: boolean;
-}> = ({ error, providers: serverProviders, feedbackEmail, callbackUrl, oauthAutoRedirect }) => {
+  signedIn: boolean;
+}> = ({
+  error,
+  providers: serverProviders,
+  feedbackEmail,
+  callbackUrl,
+  oauthAutoRedirect,
+  signedIn,
+}) => {
   const { t } = useTranslation();
-  const [emailStatus, setEmailStatus] = useState<'idle' | 'sending' | 'success'>('idle');
-  const [showVerificationStep, setShowVerificationStep] = useState(false);
+  const [challenge, setChallenge] = useState<EmailChallenge | null>(null);
+  const [linkChecked, setLinkChecked] = useState(false);
+  const [notice, setNotice] = useState('');
   const [providers, setProviders] = useState<ClientSafeProvider[]>(serverProviders);
   const [isLoadingProviders, setIsLoadingProviders] = useState(false);
 
@@ -76,9 +87,29 @@ const Home: NextPage<{
     },
   });
 
+  useEffect(() => {
+    const readLink = () => {
+      const hasFragment = Boolean(window.location.hash);
+      const link = takeEmailLink();
+      if (signedIn) {
+        // HTTP redirects can carry the original fragment to the destination.
+        window.location.replace(callbackUrl);
+        return;
+      }
+      if (hasFragment) {
+        setChallenge(link);
+        setNotice(link ? '' : t('auth.invalid_link'));
+      }
+      setLinkChecked(true);
+    };
+    readLink();
+    window.addEventListener('hashchange', readLink);
+    return () => window.removeEventListener('hashchange', readLink);
+  }, [callbackUrl, signedIn, t]);
+
   // Client-side fallback for getProviders when server-side call fails
   useEffect(() => {
-    if (serverProviders.length > 0) {
+    if (signedIn || serverProviders.length > 0) {
       return;
     }
 
@@ -91,14 +122,13 @@ const Home: NextPage<{
         } else {
           throw new Error('No providers returned from getProviders()');
         }
-      } catch (providerError) {
-        console.error('Error fetching providers client-side:', providerError);
+      } catch {
         toast.error(t('errors.no_providers'), { duration: 8000 });
       } finally {
         setIsLoadingProviders(false);
       }
     })();
-  }, [serverProviders.length, t]);
+  }, [serverProviders.length, signedIn, t]);
 
   useEffect(() => {
     if (error) {
@@ -107,8 +137,7 @@ const Home: NextPage<{
       } else if ('SessionRequired' === error) {
         return;
       } else {
-        toast.error(t('errors.signin_error', { error }));
-        console.error('Error during sign-in:', error);
+        toast.error(t('errors.signin_failed'));
       }
     }
   }, [error, t]);
@@ -121,7 +150,7 @@ const Home: NextPage<{
       oauthAutoRedirect && !hasSignInError && 1 === oauthProviders.length && 1 === providers.length;
 
     const oauthProvider = oauthProviders[0];
-    if (shouldAutoRedirect && oauthProvider && !showVerificationStep && !isLoadingProviders) {
+    if (linkChecked && shouldAutoRedirect && oauthProvider && !challenge && !isLoadingProviders) {
       void signIn(oauthProvider.id, { callbackUrl }).catch(() => {
         toast.error(t('errors.signin_failed'));
       });
@@ -129,33 +158,30 @@ const Home: NextPage<{
   }, [
     oauthAutoRedirect,
     error,
-    showVerificationStep,
+    challenge,
+    linkChecked,
     providers,
     isLoadingProviders,
     callbackUrl,
     t,
   ]);
 
-  const onEmailSubmit = useCallback(async () => {
-    setEmailStatus('sending');
-    const email = emailForm.getValues().email.toLowerCase();
-    setShowVerificationStep(true);
-    await signIn('email', { email, callbackUrl, redirect: false });
-    setEmailStatus('success');
-  }, [emailForm, setShowVerificationStep, callbackUrl]);
-
-  useEffect(() => {
-    const onPop = (e: PopStateEvent) => {
-      if (showVerificationStep) {
-        e.preventDefault();
-        setShowVerificationStep(false);
-      }
-    };
-    window.addEventListener('popstate', onPop);
-    return () => {
-      window.removeEventListener('popstate', onPop);
-    };
-  }, [showVerificationStep]);
+  const onEmailSubmit = async ({ email: input }: EmailFormValues) => {
+    const email = input.toLowerCase();
+    setNotice('');
+    const response = await postEmail(email, callbackUrl);
+    if (200 === response.status || 429 === response.status) {
+      // A refused resend leaves any existing code usable.
+      setChallenge({
+        email,
+        callbackUrl,
+        mailLimited: 429 === response.status,
+        retryMinutes: 429 === response.status ? response.minutes : undefined,
+      });
+      return;
+    }
+    setNotice(t(400 === response.status ? 'errors.email_invalid' : 'auth.unavailable'));
+  };
 
   const handleProviderSignIn = useCallback(
     (providerId: string) => () => signIn(providerId, { callbackUrl }),
@@ -167,6 +193,9 @@ const Home: NextPage<{
       <FormItem>
         <FormControl>
           <Input
+            aria-label={t('auth.email_placeholder')}
+            autoComplete="email"
+            readOnly={emailForm.formState.isSubmitting}
             placeholder={t('auth.email_placeholder')}
             className="w-[300px] text-lg"
             type="email"
@@ -177,27 +206,31 @@ const Home: NextPage<{
         <FormMessage />
       </FormItem>
     ),
-    [t],
+    [emailForm.formState.isSubmitting, t],
   );
 
   const feedbackEmailLink = useMemo(() => `mailto:${feedbackEmail}`, [feedbackEmail]);
 
-  if (showVerificationStep) {
+  if (signedIn || !linkChecked) {
+    return <LoadingSpinner className="mx-auto mt-20 size-8" />;
+  }
+
+  if (challenge) {
     return (
       <VerificationStep
         feedbackEmail={feedbackEmail}
-        email={emailForm.getValues().email}
-        callbackUrl={callbackUrl}
+        challenge={challenge}
+        onBack={() => setChallenge(null)}
       />
     );
   }
 
   return (
     <>
-      <main className="flex h-full flex-col justify-center lg:justify-normal">
+      <section className="flex h-full flex-col justify-center lg:justify-normal">
         <div className="flex flex-col items-center lg:mt-20">
           <div className="mb-5 flex items-center gap-4">
-            <p className="text-primary text-3xl">{t('meta.application_name')}</p>
+            <p className="text-primary text-3xl">split-pro-sec</p>
           </div>
           <div className="mb-10 flex items-center gap-4">
             <LanguageSelector />
@@ -216,7 +249,7 @@ const Home: NextPage<{
                     {t('auth.no_providers_instructions')}{' '}
                     <a
                       className="text-primary underline"
-                      href="https://github.com/oss-apps/split-pro/blob/main/docker/README.md"
+                      href="https://github.com/hearot/split-pro-sec#nixos"
                       target="_blank"
                       rel="noopener noreferrer"
                     >
@@ -231,7 +264,7 @@ const Home: NextPage<{
                     .filter((provider) => 'email' !== provider.id)
                     .map((provider) => (
                       <Button
-                        className="mx-auto my-2 flex w-[300px] items-center gap-3 bg-white hover:bg-gray-100 focus:bg-gray-100"
+                        className="mx-auto my-2 flex w-[300px] items-center gap-3 bg-white text-gray-950 hover:bg-gray-100 focus:bg-gray-100"
                         onClick={handleProviderSignIn(provider.id)}
                         key={provider.id}
                       >
@@ -251,6 +284,7 @@ const Home: NextPage<{
                     <>
                       <Form {...emailForm}>
                         <form
+                          method="post"
                           onSubmit={emailForm.handleSubmit(onEmailSubmit)}
                           className="mt-6 space-y-8"
                         >
@@ -259,12 +293,17 @@ const Home: NextPage<{
                             name="email"
                             render={renderField}
                           />
+                          {notice && (
+                            <p role="alert" className="w-[300px] text-sm">
+                              {notice}
+                            </p>
+                          )}
                           <Button
-                            className="mt-6 w-[300px] bg-white hover:bg-gray-100 focus:bg-gray-100"
+                            className="mt-6 w-[300px]"
                             type="submit"
-                            disabled={'sending' === emailStatus}
+                            disabled={emailForm.formState.isSubmitting}
                           >
-                            {'sending' === emailStatus
+                            {emailForm.formState.isSubmitting
                               ? t('auth.sending')
                               : t('auth.send_magic_link')}
                           </Button>
@@ -287,7 +326,7 @@ const Home: NextPage<{
             </>
           )}
         </div>
-      </main>
+      </section>
     </>
   );
 };
@@ -295,26 +334,13 @@ const Home: NextPage<{
 export default Home;
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
+  context.res.setHeader('Cache-Control', 'private, no-store');
+  context.res.setHeader('Referrer-Policy', 'no-referrer');
   const session = await getServerAuthSession(context);
-  let providers: Record<string, ClientSafeProvider> | null = null;
-  try {
-    providers = await getProviders();
-  } catch (error) {
-    console.error(error);
-  }
   const { callbackUrl, error } = context.query;
-
-  if (session) {
-    const redirectUrl = env.DEFAULT_HOMEPAGE == '/home' ? '/balances' : env.DEFAULT_HOMEPAGE;
-    const destination = callbackUrl && !Array.isArray(callbackUrl) ? callbackUrl : redirectUrl;
-
-    return {
-      redirect: {
-        destination: destination ?? '/balances',
-        permanent: false,
-      },
-    };
-  }
+  const homepage = '/home' === env.DEFAULT_HOMEPAGE ? '/balances' : env.DEFAULT_HOMEPAGE;
+  const destination = 'string' === typeof callbackUrl && callbackUrl ? callbackUrl : homepage;
+  const providers = session ? null : await getProviders().catch(() => null);
 
   return {
     props: {
@@ -322,7 +348,8 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
       error: typeof error === 'string' ? error : '',
       feedbackEmail: env.FEEDBACK_EMAIL ?? '',
       providers: Object.values(providers ?? {}),
-      callbackUrl: callbackUrl && !Array.isArray(callbackUrl) ? callbackUrl : '',
+      signedIn: Boolean(session),
+      callbackUrl: localCallback(destination, env.NEXTAUTH_URL),
       oauthAutoRedirect: env.OAUTH_AUTO_REDIRECT,
     },
   };

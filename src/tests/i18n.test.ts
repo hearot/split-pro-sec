@@ -330,7 +330,9 @@ describe('ICU migration', () => {
     expect(hydrated.t('missing.key')).toBe('missing.key');
     expect(hydrated.t('balance_summary.member_count', { count: 1 })).toBe('1 member');
     expect(hydrated.t('balance_summary.member_count', { count: 2 })).toBe('2 members');
-    expect(hydrated.t('hero.title_rich', { ns: 'home' })).toContain('<highlight>free</highlight>');
+    expect(hydrated.t('hero.title_rich', { ns: 'home' })).toContain(
+      '<highlight>Split expenses</highlight>',
+    );
   });
 
   it('uses ICU plural rules, including exact zero and language-specific categories', async () => {
@@ -366,7 +368,7 @@ describe('phase 2 complete messages', () => {
           components: { highlight: createElement('strong') },
         }),
       );
-      expect(title).toBe('Split expenses with your friends for <strong>free</strong>.');
+      expect(title).toBe('<strong>Split expenses</strong> with friends.');
       const subtitle = renderToStaticMarkup(
         createElement(Trans, {
           i18n: instance,
@@ -378,7 +380,7 @@ describe('phase 2 complete messages', () => {
         }),
       );
       expect(subtitle).toBe(
-        'An <a href="https://github.com/oss-apps/split-pro">open source</a> alternative to SplitWise.',
+        'An independent fork of <a href="https://github.com/oss-apps/split-pro">SplitPro</a> that you can run on your own server.',
       );
     },
   );

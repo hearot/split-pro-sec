@@ -1,5 +1,5 @@
 import { defaultCache } from '@serwist/turbopack/worker';
-import { type PrecacheEntry, Serwist, type SerwistGlobalConfig } from 'serwist';
+import { NetworkOnly, type PrecacheEntry, Serwist, type SerwistGlobalConfig } from 'serwist';
 
 import { getNotificationUrl, parsePushMessageJson } from '~/types/notifications';
 
@@ -21,7 +21,13 @@ const serwist = new Serwist({
   skipWaiting: true,
   clientsClaim: true,
   navigationPreload: true,
-  runtimeCaching: defaultCache,
+  runtimeCaching: [
+    {
+      matcher: ({ url }) => /\/auth(?:\/|$)/.test(url.pathname),
+      handler: new NetworkOnly(),
+    },
+    ...defaultCache,
+  ],
 });
 
 self.addEventListener('push', (event) => {

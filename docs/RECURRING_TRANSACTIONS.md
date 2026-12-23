@@ -42,11 +42,17 @@ time. Browser and application-server OS time zones do not change saved calendar
 fields. For example, a monthly last-day rule remains a last-day rule in the instance
 calendar regardless of who creates or edits it.
 
-All recurrence rules on an instance share these settings. `RECURRENCE_TIME` is a
-runtime app setting; no rebuild is required. Invalid time values fail app environment
-validation. For external/managed PostgreSQL, set `cron.timezone` on the database
-server: setting `RECURRENCE_TIME_ZONE` on the application alone does not configure
-an external database. The app reads the actual database setting for previews.
+All recurrence rules on an instance share these settings. You can change
+`RECURRENCE_TIME` at runtime without rebuilding the app. Invalid time values fail
+app environment validation.
+
+Previews and recurring jobs use the same database function. It reads `cron.timezone`
+when the role can see it. For ordinary roles, the administrator copies that value
+to `splitpro.cron_timezone` on the database. Repeat the
+[database setup](CONFIGURATION.md#external-postgresql-prerequisites-pg_cron)
+after changing the server zone or restoring the database. The NixOS module manages
+this copy when `database.configurePgCron` is enabled. A missing calendar causes
+startup reconciliation to fail even on an empty database.
 
 The configured time is when a job is scheduled to run. Actual execution can be
 delayed by database load or availability. Missed days during database downtime are
@@ -145,6 +151,10 @@ want to avoid skipped or repeated wall-clock times in that zone.
 
 ## Upgrading existing recurrences
 
+Before upgrading an external database, check the
+[PostgreSQL prerequisites](CONFIGURATION.md#external-postgresql-prerequisites-pg_cron).
+Use the packaged application's migration runner for databases with older expenses.
+
 The date-only migration removes saved hour/minute choices while retaining stored
 calendar fields. Startup reconciliation then applies `RECURRENCE_TIME`. It also
 records existing occurrence dates to prevent duplicate generation during the
@@ -158,16 +168,31 @@ expenses are not automatically moved or deleted.
 
 ## Checking pg_cron
 
-Run these queries in the SplitPro database:
+Run these queries as the application role after migrations. Compare the returned
+calendar zone with the administrator's `SHOW cron.timezone` on the same server.
 
 ```sql
 SELECT * FROM pg_extension WHERE extname = 'pg_cron';
-SHOW cron.timezone;
+SELECT public.splitpro_cron_timezone();
 
-SELECT j.jobid, j.schedule, j.active
-FROM cron.job j
-JOIN "ExpenseRecurrence" r ON r."jobId" = j.jobid;
+SELECT r."jobId", j.username, j.database, j.schedule, j.active
+FROM "ExpenseRecurrence" r
+LEFT JOIN cron.job j ON j.jobid = r."jobId"
+ORDER BY r."jobId";
 ```
+
+Every recurrence needs a job visible to the application role, owned by that role
+and targeting the current database. Missing values in the joined columns may mean
+row-level security hides a job from a previous installation. Startup stops before
+reconciling schedules if any of these checks fail. Deliberately inactive jobs remain
+inactive, even when their schedule changes.
+
+After a restore or a change of database name or role, keep the app stopped while
+the database administrator checks the affected job IDs against the trusted source.
+Verify that each command still targets its original template before correcting
+ownership or database settings. If jobs are missing, recover the matching jobs and
+recurrence records together. Do not assign arbitrary restored jobs to a privileged
+role. Repeat the query as the application role before restarting.
 
 The startup log reports how many recurrence schedules were updated and the target
 execution time. For other environment settings, see [Configuration](CONFIGURATION.md).

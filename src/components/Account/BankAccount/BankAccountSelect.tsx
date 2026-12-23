@@ -61,7 +61,7 @@ export const BankAccountSelect = ({
                 )}
               />
               <div className="flex gap-2">
-                {framework.logo && (
+                {framework.logo && /^\/(?![\\/])/.test(framework.logo) && (
                   <Image
                     alt={framework.name}
                     src={framework.logo}

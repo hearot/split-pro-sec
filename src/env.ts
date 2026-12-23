@@ -32,6 +32,7 @@ export const env = createEnv({
       }),
     DOCKER_OUTPUT: z.boolean().default(false),
     NEXTAUTH_SECRET: 'production' === process.env.NODE_ENV ? z.string() : z.string().optional(),
+    VERIFICATION_KEY: z.string().optional(),
     NEXTAUTH_URL: z.preprocess(
       // This makes Vercel deployments not fail if you don't set NEXTAUTH_URL
       // Since NextAuth.js automatically uses the VERCEL_URL if present.
@@ -117,6 +118,7 @@ export const env = createEnv({
     TEST_MODE: parseEnvBoolean(process.env.TEST_MODE),
     DOCKER_OUTPUT: parseEnvBoolean(process.env.DOCKER_OUTPUT),
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,
+    VERIFICATION_KEY: process.env.VERIFICATION_KEY,
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     NEXTAUTH_URL_INTERNAL: process.env.NEXTAUTH_URL_INTERNAL ?? process.env.NEXTAUTH_URL,
     // Skipping validation also skips Zod defaults; resolve the same schema default here.

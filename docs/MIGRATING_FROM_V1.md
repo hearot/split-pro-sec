@@ -13,6 +13,10 @@ docker exec -t <postgres container name> pg_dumpall -c -U postgres > splitpro_ba
 ## 2) PostgreSQL image upgrade (pg_cron required)
 
 v2 requires PostgreSQL with the `pg_cron` extension for recurring transactions and cache management.
+For an external database, complete the
+[PostgreSQL setup](CONFIGURATION.md#external-postgresql-prerequisites-pg_cron)
+before starting the packaged fork. Use its built-in migration runner to preserve
+calendar dates when the database already contains expenses.
 
 1. Use the `ossapps/postgres` image in your Docker setup.
 2. Add the `pg_cron` startup flags (see `docker/prod/compose.yml`).

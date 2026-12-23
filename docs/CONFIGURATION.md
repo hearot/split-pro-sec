@@ -1,6 +1,7 @@
 # CONFIGURATION
 
-This document lists SplitPro environment variables and how they are used. The authoritative list is `.env.example`.
+This guide covers the fork’s runtime settings. The [environment schema](../src/env.ts)
+and [authentication checks](../src/server/auth.ts) define the required values.
 
 ## Required variables
 
@@ -13,50 +14,91 @@ This document lists SplitPro environment variables and how they are used. The au
 - `POSTGRES_PORT`: Database port.
 - `DATABASE_URL`: Full connection string used by the app.
 
-`POSTGRES_USER` may be a regular (non-superuser) role when `pg_cron` is preinstalled. See [docker/README.md](../docker/README.md).
+For an external database, use a dedicated non-superuser role that owns the application's
+tables and functions and can create objects in `public`.
 
 #### External PostgreSQL prerequisites (pg_cron)
 
-If SplitPro connects to an external/managed PostgreSQL instance, make sure your database administrator enables `pg_cron` on the PostgreSQL server before first startup.
+Configure the extension before the first start or upgrade. These examples use `splitpro` for
+both the database and application role. Substitute your names where appropriate.
 
-1. Set PostgreSQL server settings (same values used in [`docker/prod/compose.yml`](../docker/prod/compose.yml)):
+1. Add `pg_cron` to the server's preload list, preserving any other entries. It can manage
+   only one database per PostgreSQL cluster. Choose the calendar zone for the whole instance.
 
    ```conf
    shared_preload_libraries = 'pg_cron'
-   cron.database_name = '<your_splitpro_db>'
+   cron.database_name = 'splitpro'
    cron.timezone = 'UTC'
+   cron.use_background_workers = on
    ```
 
-   Restart PostgreSQL after changing these settings.
+   Reserve enough background workers for pg_cron and other extensions. Restart PostgreSQL
+   after changing its configuration.
 
-2. Connect to the SplitPro database as a superuser/admin and install + grant `pg_cron` access:
+2. Connect to the application database with `psql` as its PostgreSQL administrator. On an
+   upgrade from older setup instructions, revoke direct membership in `pg_read_all_settings`
+   and any table-wide `UPDATE` and `REFERENCES` permissions previously granted on `cron.job`
+   from the dedicated app role before applying the narrower grants.
 
    ```sql
+   \set ON_ERROR_STOP on
    CREATE EXTENSION IF NOT EXISTS pg_cron;
-   GRANT USAGE ON SCHEMA cron TO <app_user>;
-   GRANT SELECT, UPDATE, REFERENCES ON cron.job TO <app_user>;
-   GRANT SELECT ON cron.job_run_details TO <app_user>;
-   GRANT pg_read_all_settings TO <app_user>; -- read cron.timezone, which pg_cron limits to superusers
+   GRANT USAGE ON SCHEMA cron TO splitpro;
+   GRANT SELECT, UPDATE (schedule), REFERENCES (jobid) ON cron.job TO splitpro;
+   GRANT EXECUTE ON FUNCTION cron.alter_job(bigint, text, text, text, text, boolean) TO splitpro;
+   SELECT current_database() AS db_name, current_setting('cron.timezone') AS zone \gset
+   ALTER DATABASE :"db_name" SET splitpro.cron_timezone TO :'zone';
    ```
 
-3. Verify setup:
+   The standard extension grants access to `cron.schedule`, `cron.unschedule` and
+   `cron.job_run_details`. Row-level security restricts the jobs visible to each role.
+   Migrations reference job IDs and rewrite schedules. Startup locks jobs and calls
+   `cron.alter_job` to reconcile schedules.
+
+3. Open a **new connection as the application role**. Verify that the zone matches the
+   administrator's `SHOW cron.timezone` and that the second result is false.
 
    ```sql
-   SHOW shared_preload_libraries;
-   SHOW cron.database_name;
-   SHOW cron.timezone;
-   SELECT extname FROM pg_extension WHERE extname = 'pg_cron';
+   SHOW splitpro.cron_timezone;
+   SELECT pg_has_role(current_user, 'pg_read_all_settings', 'MEMBER')
+      OR has_column_privilege('cron.job', 'command', 'UPDATE')
+      OR has_column_privilege('cron.job', 'username', 'UPDATE');
    ```
 
-SplitPro can then run with a regular (non-superuser) `POSTGRES_USER`. The `UPDATE`
-permission on `cron.job` is needed for schedule migration and the row locks used by
-startup reconciliation. pg_cron's row-level security scopes jobs to their owner.
+4. Start the packaged fork to run migrations. With existing expenses from before the
+   date-only migration, use the app's built-in runner. Running `prisma migrate deploy`
+   directly would execute the upstream backfill that reads the protected `cron.timezone`
+   setting. The runner adapts that pending migration in memory and keeps its original
+   checksum. On an already migrated 2.2.0 database a new migration updates the function
+   used by existing jobs.
+
+After changing `cron.timezone` or restoring a database, repeat the administrator's
+`SELECT ... \gset` and `ALTER DATABASE` commands before reconnecting the app and any
+connection pool. The database setting is a copy. A stale copy can shift recurrence dates.
+See [Checking pg_cron](RECURRING_TRANSACTIONS.md#checking-pg_cron) to verify the result.
+
+If startup reports an incomplete Prisma migration, stop the service and inspect the
+migration history before retrying. This read-only query lists unfinished attempts.
+
+```sql
+SELECT migration_name, started_at
+FROM public._prisma_migrations
+WHERE finished_at IS NULL AND rolled_back_at IS NULL
+ORDER BY started_at;
+```
+
+An interrupted deployment may have changed the schema or some rows already. Preserve the
+current database and uploads, recover the last verified consistent backup into a clean
+database, and check the matching uploads before starting the packaged fork. Avoid editing
+the migration history by hand or replaying partially applied SQL. The packaged runner
+also rejects migration records marked as rolled back.
 
 If your deployment sits behind a NAT/firewall/proxy that can silently drop idle TCP connections (leaving the pool with dead sockets that hang instead of erroring), add `connect_timeout` and `socket_timeout` (seconds) to `DATABASE_URL` so Prisma gives up on a stale connection instead of hanging indefinitely - e.g. `?connect_timeout=5&socket_timeout=5`. `/api/readyz`'s own query timeout only bounds queries that reach Postgres; it can't help if the socket itself is dead. See [docker/README.md#health-checks](../docker/README.md#health-checks) for `/api/healthz`/`/api/readyz` details and example probe configuration.
 
 ### Authentication (NextAuth)
 
 - `NEXTAUTH_SECRET`: Secret used to sign tokens. Generate with `openssl rand -base64 32`.
+- `VERIFICATION_KEY` protects the two email credentials. Generate it separately with another invocation of `openssl rand -base64 32`. Required with `EMAIL_SERVER_HOST`. See [Email sign-in](AUTHENTICATION.md#email-sign-in) for expiration, limits and restart behavior.
 - `NEXTAUTH_URL`: Canonical app URL (used for callbacks and absolute URLs).
 - `NEXTAUTH_URL_INTERNAL`: Optional internal URL for server-side calls when the app cannot reach `NEXTAUTH_URL`.
 
@@ -96,7 +138,7 @@ Used for magic-link login and invites.
 - `EMAIL_SERVER_PORT`: SMTP port.
 - `EMAIL_SERVER_USER`: SMTP user.
 - `EMAIL_SERVER_PASSWORD`: SMTP password.
-- `EMAIL_TLS_REJECT_UNAUTHORIZED`: Validates TLS certificates by default. Set it to 0 if you have a relay that needs it (Proton Bridge, Postfix, etc.)
+- `EMAIL_TLS_REJECT_UNAUTHORIZED` defaults to true. Only a loopback test sink outside production may opt out explicitly. Production requires trusted TLS on every SMTP connection.
 
 ### Bank integrations
 
@@ -176,6 +218,7 @@ To enable push notifications:
 ```bash
 DATABASE_URL="postgresql://postgres:strong-password@localhost:5432/splitpro"
 NEXTAUTH_SECRET="<generated>"
+VERIFICATION_KEY="<generated separately>"
 NEXTAUTH_URL="https://splitpro.example.com"
 FROM_EMAIL="SplitPro <no-reply@example.com>"
 EMAIL_SERVER_HOST="smtp.example.com"

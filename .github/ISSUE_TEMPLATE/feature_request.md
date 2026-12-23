@@ -17,7 +17,7 @@ A clear and concise description of what you want to happen.
 A clear and concise description of any alternative solutions or features you've considered.
 
 **App version**
-Please post here the tagged release you are using (1.5.3, 1.4.0 etc) or the commit hash if building from source. Issues about splitpro.app go to https://github.com/oss-apps/split-pro-cloud/issues.
+Which split-pro-sec release or commit are you using? Include the deployment method and omit private data.
 
 **Additional context**
 Add any other context or screenshots about the feature request here.

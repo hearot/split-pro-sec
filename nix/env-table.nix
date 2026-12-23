@@ -56,6 +56,12 @@ let
       secret = true;
       description = "Secret used to sign sessions. Generated on first start when unset and {option}`services.split-pro.autoGenerateSecrets` is enabled.";
     };
+    VERIFICATION_KEY = {
+      path = "auth.verificationKey";
+      type = str;
+      secret = true;
+      description = "Independent key for email sign-in. Use auth.verificationKeyFile with at least 32 random bytes encoded as base64.";
+    };
     DISABLE_EMAIL_SIGNUP = {
       path = "auth.disableEmailSignup";
       type = bool;
@@ -164,7 +170,7 @@ let
     EMAIL_TLS_REJECT_UNAUTHORIZED = {
       path = "email.tlsRejectUnauthorized";
       type = bool;
-      description = "Reject SMTP servers with invalid TLS certificates.";
+      description = "Require trusted SMTP certificates. Production always requires verified TLS.";
     };
     EMAIL_SERVER_HOST = {
       path = "email.server.host";

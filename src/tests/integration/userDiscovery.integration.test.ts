@@ -9,6 +9,17 @@ import { callerFor, sessionFor } from './trpc';
 describe('user discovery', () => {
   const originalEnabled = env.ENABLE_USER_DISCOVERY;
 
+  it('uses the same address for invitations and sign-in without duplicating legacy users', async () => {
+    const owner = await testUser();
+    const user = callerFor(owner.id).user;
+    const account = await user.inviteFriend({ email: ' New@Example.test ' });
+    expect(account.email).toBe('new@example.test');
+    await db.user.update({ where: { id: account.id }, data: { email: 'New@Example.test' } });
+    expect((await user.inviteFriend({ email: 'new@example.test' })).id).toBe(account.id);
+    await expect(user.inviteFriend({ email: 'invalid' })).rejects.toThrow();
+    expect(await db.user.count()).toBe(2);
+  });
+
   afterEach(() => {
     jest.replaceProperty(env, 'ENABLE_USER_DISCOVERY', originalEnabled);
   });

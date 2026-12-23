@@ -27,6 +27,7 @@ on:
 
 jobs:
   build_and_publish_db_images:
+    if: github.repository == 'oss-apps/split-pro'
     name: Build and publish DB images
     runs-on: ${{ matrix.os }}
     permissions:

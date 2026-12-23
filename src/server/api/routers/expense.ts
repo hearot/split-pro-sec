@@ -2,6 +2,7 @@ import { cronToBackend } from '~/lib/cron';
 import {
   getNextRecurrenceDate,
   getRecurrenceSchedule,
+  getRecurrenceTimeZone,
 } from '../services/recurrenceScheduleService';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -98,10 +99,7 @@ export const expenseMethods = {
   getRecurrencePreview: protectedProcedure
     .input(z.object({ cronExpression: z.string().transform(cronToBackend) }))
     .query(async ({ input }) => {
-      const [setting] = await db.$queryRaw<{ timeZone: string }[]>`
-        SELECT current_setting('cron.timezone') AS "timeZone"
-      `;
-      const timeZone = setting!.timeZone;
+      const timeZone = await getRecurrenceTimeZone();
       const schedule = getRecurrenceSchedule(input.cronExpression);
       return { timeZone, schedule, nextRun: getNextRecurrenceDate(schedule, timeZone) };
     }),

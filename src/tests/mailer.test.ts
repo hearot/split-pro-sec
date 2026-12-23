@@ -3,7 +3,7 @@ import EmailProvider from 'next-auth/providers/email';
 
 import { env } from '~/env';
 import { sendToDiscord } from '~/server/service-notification';
-import { sendInviteEmail } from '~/server/mailer';
+import { sendInviteEmail, sendSignUpEmail } from '~/server/mailer';
 
 jest.mock('~/env', () => ({
   env: {
@@ -12,7 +12,7 @@ jest.mock('~/env', () => ({
     EMAIL_SERVER_PORT: '587',
     EMAIL_SERVER_USER: 'user',
     EMAIL_SERVER_PASSWORD: 'pass',
-    EMAIL_TLS_REJECT_UNAUTHORIZED: true,
+    EMAIL_TLS_REJECT_UNAUTHORIZED: false,
     FROM_EMAIL: 'noreply@example.com',
     NEXTAUTH_URL: 'https://splitpro.example.com',
     ENABLE_SENDING_INVITES: true,
@@ -62,6 +62,9 @@ describe('sendInviteEmail', () => {
 
     expect(mockCreateTransport).toHaveBeenCalledWith(
       expect.objectContaining({
+        secure: false,
+        requireTLS: true,
+        tls: { rejectUnauthorized: true },
         connectionTimeout: 10_000,
         greetingTimeout: 10_000,
         socketTimeout: 30_000,
@@ -104,14 +107,7 @@ describe('sendInviteEmail', () => {
       mockSendMail.mockRejectedValue(new Error('connect ECONNREFUSED'));
 
       await expect(sendInviteEmail('friend@example.com', 'Alice')).resolves.toBe(false);
-      expect(mockSendToDiscord).toHaveBeenCalledTimes(1);
-    });
-
-    it('resolves false when reporting the SMTP failure to Discord also fails', async () => {
-      mockSendMail.mockRejectedValue(new Error('connect ECONNREFUSED'));
-      mockSendToDiscord.mockRejectedValue(new Error('Discord unavailable'));
-
-      await expect(sendInviteEmail('friend@example.com', 'Alice')).resolves.toBe(false);
+      expect(mockSendToDiscord).not.toHaveBeenCalled();
     });
   });
 
@@ -133,6 +129,48 @@ describe('sendInviteEmail', () => {
         'Sending invites is not enabled',
       );
     });
+  });
+});
+
+describe('sign-in email', () => {
+  const address = 'friend@example.com';
+  const url = `https://splitpro.example.com/auth/signin#email=friend%40example.com&token=${'x'.repeat(43)}`;
+  const code = '00001234';
+
+  it.each([
+    ['en', 'Sign in to split-pro-sec', '10 minutes'],
+    ['it', 'Accedi a split-pro-sec', '10 minuti'],
+  ])('delivers both credentials and their expiry in %s', async (language, subject, expiry) => {
+    mockSendMail.mockResolvedValue(mockSentMessageInfo);
+    await expect(sendSignUpEmail(address, url, code, language)).resolves.toBe(true);
+    const message = mockSendMail.mock.calls[0]?.[0];
+    expect(message?.subject).toBe(subject);
+    expect(message?.text).toContain(url);
+    expect(message?.html).toContain(`href="${url.replaceAll('&', '&amp;')}"`);
+    for (const body of [message?.text, message?.html]) {
+      expect(body).toContain(code);
+      expect(body).toContain(expiry);
+    }
+    expect(message?.subject).not.toContain(code);
+  });
+
+  it('does not disclose sign-in details through logs or notifications in development', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const previous = env.NODE_ENV;
+    try {
+      (env as { NODE_ENV: string }).NODE_ENV = 'development';
+      mockSendMail.mockRejectedValueOnce(new Error(`SMTP failure: ${address} ${url} ${code}`));
+      await expect(sendSignUpEmail(address, url, code)).resolves.toBe(false);
+      expect(mockSendMail).toHaveBeenCalledTimes(1);
+      expect(mockSendToDiscord).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      (env as { NODE_ENV: string }).NODE_ENV = previous;
+      log.mockRestore();
+      error.mockRestore();
+    }
   });
 });
 

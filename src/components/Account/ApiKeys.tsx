@@ -45,15 +45,15 @@ export const ApiKeys: React.FC<React.PropsWithChildren> = ({ children }) => {
           {t('account.api_keys.description')}{' '}
           <code className="text-primary">Authorization: Bearer &lt;key&gt;</code>.{' '}
           {t('account.api_keys.docs_prefix')}{' '}
-          <a className="text-cyan-500 underline" href="/api/docs" target="_blank" rel="noreferrer">
+          <a className="text-primary underline" href="/api/docs" target="_blank" rel="noreferrer">
             /api/docs
           </a>
           .
         </p>
 
         {createdKey ? (
-          <div className="flex flex-col gap-2 rounded-md border border-cyan-800 bg-cyan-950/40 p-3">
-            <p className="text-sm font-medium text-cyan-300">
+          <div className="border-primary/40 bg-primary/10 flex flex-col gap-2 rounded-md border p-3">
+            <p className="text-primary text-sm font-medium">
               {t('account.api_keys.copy_now_notice')}
             </p>
             <div className="flex items-center gap-2">

@@ -179,6 +179,14 @@ let
           NEXTAUTH_SECRET=$(< "$f")
           export NEXTAUTH_SECRET
         fi
+        if [ -n "''${EMAIL_SERVER_HOST:-}" ] && [ -z "''${VERIFICATION_KEY:-}" ]; then
+          f="$STATE_DIRECTORY/verification-key"
+          if [ ! -s "$f" ]; then
+            (umask 077 && ${node} -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64"))' > "$f.tmp" && mv "$f.tmp" "$f")
+          fi
+          VERIFICATION_KEY=$(< "$f")
+          export VERIFICATION_KEY
+        fi
       ''}
 
       ${optionalString cfg.pushNotifications.autoGenerateKeys ''
@@ -242,8 +250,9 @@ in
       default = true;
       description = ''
         If nothing else provides `NEXTAUTH_SECRET`, generate one on first start and store it in
-        `/var/lib/split-pro/nextauth-secret`. Disable this to make the service fail when no
-        secret is configured.
+        `/var/lib/split-pro/nextauth-secret`. With email enabled, generate an independent
+        `VERIFICATION_KEY` in `/var/lib/split-pro/verification-key` if none is provided.
+        Disable this to require explicit secrets.
       '';
     };
 
@@ -378,7 +387,7 @@ in
 
           For a remote server, do the same by hand. Set `shared_preload_libraries = 'pg_cron'`,
           `cron.database_name = '<db>'` and `cron.use_background_workers = on`, run
-          `CREATE EXTENSION pg_cron;`, and apply the grants listed in the module documentation.
+          `CREATE EXTENSION pg_cron;`, mirror the cron time zone and apply the documented grants.
           Without background workers, pg_cron needs a connection that works without a password,
           and recurring expenses fail without any visible error.
 
@@ -450,6 +459,26 @@ in
           assertion = db.passwordFile != null -> db.host != null;
           message = "${opt}.database.passwordFile is only used together with ${opt}.database.host.";
         }
+        {
+          assertion = cfg.auth.verificationKey == null && !(cfg.environment ? VERIFICATION_KEY);
+          message = "Use ${opt}.auth.verificationKeyFile to keep the email verification key out of the Nix store.";
+        }
+        {
+          assertion =
+            cfg.auth.verificationKeyFile != null
+            -> (
+              builtins.isString cfg.auth.verificationKeyFile
+              && !(builtins.hasContext cfg.auth.verificationKeyFile)
+              && !(hasPrefix "/nix/store/" cfg.auth.verificationKeyFile)
+            );
+          message = "Use an absolute runtime string such as /run/secrets/split-pro/verification-key for ${opt}.auth.verificationKeyFile.";
+        }
+        {
+          assertion =
+            cfg.email.server.host != null && !cfg.autoGenerateSecrets
+            -> cfg.auth.verificationKeyFile != null || cfg.environmentFiles != [ ];
+          message = "Email sign-in requires ${opt}.auth.verificationKeyFile when automatic generation is disabled.";
+        }
       ]
       ++ map (row: {
         assertion = !(get row.path != null && get (filePath row) != null);
@@ -469,7 +498,8 @@ in
       users.groups.split-pro = { };
 
       systemd.services.split-pro = {
-        description = "SplitPro";
+        description = "split-pro-sec";
+        partOf = optional db.configurePgCron "split-pro-db-setup.service";
         wantedBy = [ "multi-user.target" ];
         wants = [ "network-online.target" ];
         after = [
@@ -579,6 +609,7 @@ in
           # Run jobs in background workers. Otherwise pg_cron opens a new connection for every
           # job and has to authenticate as the job's owner.
           "cron.use_background_workers" = true;
+          "cron.enable_superuser_jobs" = mkDefault false;
           "cron.max_running_jobs" = mkDefault 8;
           max_worker_processes = mkDefault 24;
         };
@@ -589,6 +620,8 @@ in
       # services that depend on postgresql.target.
       systemd.services.split-pro-db-setup = {
         description = "SplitPro database setup (pg_cron)";
+        partOf = [ "postgresql.service" ];
+        restartTriggers = [ (pkgs.writeText "split-pro-cron-zone" cfg.recurrence.timeZone) ];
         requires = [ "postgresql.target" ];
         after = [ "postgresql.target" ];
         before = [ "split-pro.service" ];
@@ -613,10 +646,14 @@ in
           psql --dbname="$DB_NAME" -v ON_ERROR_STOP=1 -v role="$DB_USER" <<'EOF'
             SELECT pg_is_in_recovery() AS standby \gset
             \if :standby
-              \echo 'standby server, skipping pg_cron setup'
-              \quit
+              DO $$ BEGIN RAISE EXCEPTION 'SplitPro setup requires a writable primary'; END $$;
             \endif
             CREATE EXTENSION IF NOT EXISTS pg_cron;
+            ${optionalString db.createLocally ''
+              -- Clear broad grants used by older setups before assigning column privileges.
+              REVOKE UPDATE, REFERENCES ON cron.job FROM :"role";
+              REVOKE pg_read_all_settings FROM :"role";
+            ''}
             -- pg_cron already lets every role read cron.job and cron.job_run_details.
             -- In addition, the app needs:
             --  * USAGE on the schema, to call cron.schedule and cron.unschedule.
@@ -626,13 +663,18 @@ in
             --  * UPDATE on cron.job.schedule, because a migration rewrites that column.
             --  * REFERENCES on cron.job(jobid), because "ExpenseRecurrence"."jobId" has a foreign
             --    key to it.
-            --  * Membership in pg_read_all_settings, because pg_cron lets only superusers read
-            --    cron.timezone. A migration, the recurrence function and the expense router read
-            --    it to work out calendar dates.
             GRANT USAGE ON SCHEMA cron TO :"role";
             GRANT EXECUTE ON FUNCTION cron.alter_job(bigint, text, text, text, text, boolean) TO :"role";
-            GRANT UPDATE (schedule), REFERENCES (jobid) ON cron.job TO :"role";
-            GRANT pg_read_all_settings TO :"role";
+            GRANT SELECT, UPDATE (schedule), REFERENCES (jobid) ON cron.job TO :"role";
+            -- Copy only the live calendar setting. New application connections inherit it.
+            SELECT current_database() AS database, current_setting('cron.timezone') AS tz \gset
+            ALTER DATABASE :"database" SET splitpro.cron_timezone TO :'tz';
+            SELECT pg_has_role(:'role', 'pg_read_all_settings', 'MEMBER')
+              OR has_column_privilege(:'role', 'cron.job', 'command', 'UPDATE')
+              OR has_column_privilege(:'role', 'cron.job', 'username', 'UPDATE') AS privileged \gset
+            \if :privileged
+              DO $$ BEGIN RAISE EXCEPTION 'SplitPro requires a restricted role for pg_cron'; END $$;
+            \endif
           EOF
         '';
       };

@@ -72,7 +72,8 @@ in
           GRANT USAGE ON SCHEMA cron TO splitpro;
           GRANT EXECUTE ON FUNCTION cron.alter_job(bigint, text, text, text, text, boolean) TO splitpro;
           GRANT UPDATE (schedule), REFERENCES (jobid) ON cron.job TO splitpro;
-          GRANT pg_read_all_settings TO splitpro;
+          SELECT current_setting('cron.timezone') AS tz \gset
+          ALTER DATABASE splitpro SET splitpro.cron_timezone TO :'tz';
         EOF
       '';
     };
@@ -89,6 +90,10 @@ in
         text = "explicit-test-secret";
         mode = "0400";
       };
+      environment.etc."split-pro/verification-key" = {
+        text = "test-only-verification-value-32-bytes";
+        mode = "0400";
+      };
       environment.etc."split-pro/authentik-id" = {
         text = "test-client-id";
         mode = "0400";
@@ -102,6 +107,7 @@ in
         url = "http://app:3000";
         auth = {
           secretFile = "/etc/split-pro/nextauth-secret";
+          verificationKeyFile = "/etc/split-pro/verification-key";
           disableEmailSignup = true;
           # As on osiris, the client credentials come from root-owned files.
           authentik = {
@@ -127,7 +133,10 @@ in
       buildIdFile = "${nodes.local.services.split-pro.package}/share/split-pro/.next/BUILD_ID";
     in
     ''
-      start_all()
+      local.start()
+      db.start()
+      db.wait_for_unit("postgresql.target")
+      app.start()
 
       def via_nginx(path, extra=""):
           return f"curl -s -H 'Host: local' {extra} http://127.0.0.1{path}"
@@ -137,10 +146,8 @@ in
           machine.wait_until_succeeds("curl -sf http://127.0.0.1:3000/api/readyz", timeout=180)
 
       def assert_cron_runs(machine, psql):
-          # pg_cron lets only superusers and members of pg_read_all_settings read cron.timezone.
-          # The app reads it in a migration, the recurrence function and the expense router. On a
-          # fresh database the migration has no rows to evaluate, so check the permission directly.
-          machine.succeed(psql + " -tAc \"SELECT current_setting('cron.timezone')\"")
+          machine.succeed(psql + " -tAc \"SELECT pg_has_role(current_user, 'pg_read_all_settings', 'MEMBER') OR has_column_privilege('cron.job','command','UPDATE')\" | grep -qx f")
+          machine.succeed(psql + " -tAc \"SELECT public.splitpro_cron_timezone() = current_setting('splitpro.cron_timezone')\" | grep -qx t")
           # Schedule a harmless job as the application role and wait until pg_cron has run it.
           machine.succeed(psql + " -c \"SELECT cron.schedule('vm-test', '1 seconds', 'SELECT 1')\"")
           machine.wait_until_succeeds(
@@ -164,10 +171,12 @@ in
           local.succeed("curl -sf -o /dev/null http://127.0.0.1:3000/auth/signin")
           local.succeed("test \"$(stat -c %a /var/lib/split-pro/nextauth-secret)\" = 600")
           local.succeed("test -s /var/lib/split-pro/vapid.json")
-          before = local.succeed("cat /var/lib/split-pro/nextauth-secret")
+          local.succeed("test -s /var/lib/split-pro/verification-key")
+          local.succeed("stat -c %a /var/lib/split-pro/verification-key | grep -qx 600")
+          before = local.succeed("stat -c %i /var/lib/split-pro/{nextauth-secret,verification-key}")
           local.systemctl("restart split-pro.service")
           wait_ready(local)
-          assert before == local.succeed("cat /var/lib/split-pro/nextauth-secret"), "secret changed on restart"
+          assert before == local.succeed("stat -c %i /var/lib/split-pro/{nextauth-secret,verification-key}"), "secret changed on restart"
           local.succeed("sudo -u postgres psql -p 5433 -tAc 'SHOW shared_preload_libraries' | grep -q pg_cron")
           app_psql = "runuser -u split-pro -- psql -p 5433 -d split-pro"
           local.succeed(app_psql + " -c 'SELECT count(*) FROM _prisma_migrations'")
@@ -200,6 +209,8 @@ in
           db.wait_for_unit("postgresql.target")
           wait_ready(app)
           app.succeed("test ! -e /var/lib/split-pro/nextauth-secret")
+          app.succeed("test ! -e /var/lib/split-pro/verification-key")
+          app.fail("systemctl cat split-pro.service | grep -F test-only-verification-value")
           # The password stays out of the unit definition.
           app.fail("systemctl cat split-pro.service | grep -F hunter2")
           app.succeed("curl -sf http://127.0.0.1:3000/api/auth/providers | grep -q authentik")

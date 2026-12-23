@@ -31,17 +31,20 @@ const nextConfig = {
    * @see https://github.com/vercel/next.js/issues/41980
    */
   i18n: i18nConfig.i18n,
-  images: {
-    remotePatterns: [
+  images: { unoptimized: true },
+  async headers() {
+    const headers = [
+      { key: 'Cache-Control', value: 'private, no-store' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+    ];
+    return [
       {
-        protocol: 'https',
-        hostname: '**',
+        source: '/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "img-src 'self' data: blob:" }],
       },
-      {
-        protocol: 'http',
-        hostname: '**',
-      },
-    ],
+      { source: '/auth/:path*', headers },
+      { source: '/api/auth/:path*', headers },
+    ];
   },
 };
 

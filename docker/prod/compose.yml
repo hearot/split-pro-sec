@@ -27,7 +27,9 @@ services:
       - database:/var/lib/postgresql/data
 
   splitpro:
-    image: ossapps/splitpro:latest
+    # Build the fork's Dockerfile from this checkout.
+    build:
+      context: ../..
     container_name: splitpro
     restart: always
     ports:

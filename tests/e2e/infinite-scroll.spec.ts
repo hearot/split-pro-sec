@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { text } from 'node:stream/consumers';
 
 import { createDatabaseExpense, expect, expenseInput, test } from './fixtures';
 
@@ -31,9 +31,7 @@ import { createDatabaseExpense, expect, expenseInput, test } from './fixtures';
       const downloaded = page.waitForEvent('download');
       await page.getByRole('button', { name: 'Export', exact: true }).click();
       const download = await downloaded;
-      const file = await download.path();
-      expect(file).toBeTruthy();
-      const content = await readFile(file, 'utf8');
+      const content = await text(await download.createReadStream());
       expect(content.trim().split('\n')).toHaveLength(56);
       await expect(rows).toHaveCount(50);
     }

@@ -1,7 +1,7 @@
 {
   lib,
   stdenv,
-  fetchFromGitHub,
+  src,
   nodejs_22,
   pnpm_12,
   fetchPnpmDeps,
@@ -11,7 +11,6 @@
   openssl,
   nixosTests ? { },
   callPackage,
-  nix-update-script,
 }:
 let
   nodejs = nodejs_22;
@@ -20,22 +19,15 @@ in
 stdenv.mkDerivation (finalAttrs: {
   pname = "split-pro";
   # Keep this in sync with package.json; the flake's `version` check fails if they differ.
-  # The hashes below are for the release tagged `v${version}`. The flake replaces src, version
-  # and pnpmDeps with this checkout. In nixpkgs, nix-update bumps all three.
   version = "2.2.0";
-
-  src = fetchFromGitHub {
-    owner = "oss-apps";
-    repo = "split-pro";
-    tag = "v${finalAttrs.version}";
-    hash = "sha256-ELsoEDzjUiov8+tMMLc9xF42xrAGkdCYbstcY2ZSMZ4=";
-  };
+  # The flake supplies only build inputs from the selected fork revision.
+  inherit src;
 
   pnpmDeps = fetchPnpmDeps {
     inherit (finalAttrs) pname version src;
     inherit pnpm;
     fetcherVersion = 5;
-    hash = "sha256-QgIDb06iQvDNz/Znk9yH3W5tPwfu7X5w18Q60m+u4SM=";
+    hash = "sha256-PHvGvwVmRzU8ZMUmHZQy2Y3Ss5c4JDz2wUAFpe6HLk8=";
   };
 
   nativeBuildInputs = [
@@ -100,6 +92,12 @@ stdenv.mkDerivation (finalAttrs: {
     # `next build` embeds random keys for preview mode and Server Actions. See the script.
     node ${./normalize-next.cjs} $app/.next
 
+    # Next records its absolute build directory in appDir, repoRoot, outputFileTracingRoot
+    # and turbopack.root. Point both embedded configurations at the installed application.
+    # Unsandboxed builders can use a different temporary directory on every build.
+    substituteInPlace "$app/server.js" "$app/.next/required-server-files.json" \
+      --replace-fail "$PWD" "$app"
+
     # DOCKER_OUTPUT=1 marks a standalone build. At runtime it also makes SplitPro apply its
     # bundled schema migrations on startup (src/migrations/index.ts), as the Docker image does.
     makeWrapper ${lib.getExe nodejs} $out/bin/split-pro \
@@ -117,16 +115,14 @@ stdenv.mkDerivation (finalAttrs: {
       envCoverage = callPackage ./env-coverage.nix { split-pro = finalAttrs.finalPackage; };
     }
     // lib.optionalAttrs (nixosTests ? split-pro) { nixos = nixosTests.split-pro; };
-    updateScript = nix-update-script { };
   };
 
   meta = {
     # The maintainer entry is added in NixOS/nixpkgs#595003. In nixpkgs this is simply
     # `maintainers = [ lib.maintainers.krokosik ];`, and the nixos test above is unconditional.
     maintainers = lib.optional (lib.maintainers ? krokosik) lib.maintainers.krokosik;
-    description = "Open source alternative to Splitwise";
-    homepage = "https://github.com/oss-apps/split-pro";
-    changelog = "https://github.com/oss-apps/split-pro/releases/tag/v${finalAttrs.version}";
+    description = "Self-hosted expense sharing with single-use email sign-in";
+    homepage = "https://github.com/hearot/split-pro-sec";
     license = lib.licenses.mit;
     mainProgram = "split-pro";
     platforms = lib.platforms.linux;

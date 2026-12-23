@@ -58,18 +58,17 @@
     "built_by": "Creato da"
   },
   "hero": {
-    "add_expense_button": "Aggiungi una spesa",
-    "star_github_button": "Dacci una stella su github",
-    "image_alt": "Anteprima dell'app SplitPro",
-    "title_rich": "Dividi le spese con i tuoi amici <highlight>gratuitamente</highlight>.",
-    "subtitle_rich": "Un'alternativa <sourceLink>open source</sourceLink> a SplitWise."
+    "add_expense_button": "Accedi",
+    "star_github_button": "Vedi su GitHub",
+    "title_rich": "<highlight>Dividi le spese</highlight> con gli amici.",
+    "subtitle_rich": "Un fork indipendente di <sourceLink>SplitPro</sourceLink> che puoi ospitare sul tuo server."
   },
   "meta": {
-    "description": "SplitPro: Dividi le spese con i tuoi amici gratuitamente",
-    "title": "SplitPro: Dividi le spese con i tuoi amici gratuitamente"
+    "description": "Dividi le spese, controlla i saldi e regola i conti con gli amici sul tuo server.",
+    "title": "split-pro-sec"
   },
   "nav": {
-    "app_name": "SplitPro",
+    "app_name": "split-pro-sec",
     "privacy": "Privacy",
     "terms": "Termini"
   }

@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 
 import { extractTemplateExpenseId } from '~/lib/cron';
+import { deleteEmailVerifications } from '~/server/emailVerification';
 
 import { deleteAccountAvatar } from './deleteAccountAvatar';
 
@@ -76,6 +77,7 @@ export const deleteAccount = async (
         await tx.apiKey.deleteMany({ where: { userId } });
         if (user.email) {
           await tx.verificationToken.deleteMany({ where: { identifier: user.email } });
+          await deleteEmailVerifications(tx, user.email);
         }
         await tx.cachedBankData.deleteMany({ where: { userId } });
         await tx.pushNotification.deleteMany({ where: { userId } });

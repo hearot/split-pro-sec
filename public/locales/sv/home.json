@@ -60,7 +60,6 @@
   "hero": {
     "add_expense_button": "Lägg till utgift",
     "star_github_button": "Betygsätt oss på github",
-    "image_alt": "Förhandsvisning av SplitPro-appen",
     "title_rich": "Dela utgifter med dina vänner helt <highlight>gratis</highlight>.",
     "subtitle_rich": "Ett <sourceLink>open source</sourceLink>-alternativ till SplitWise."
   },

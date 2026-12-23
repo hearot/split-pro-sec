@@ -60,7 +60,6 @@
   "hero": {
     "add_expense_button": "Költség hozzáadása",
     "star_github_button": "Adj csillagot a GitHubon",
-    "image_alt": "SplitPro alkalmazás-előnézet",
     "title_rich": "Oszd meg a költségeket a barátaiddal <highlight>ingyen</highlight>.",
     "subtitle_rich": "A SplitWise <sourceLink>nyílt forráskódú</sourceLink> alternatívája."
   },

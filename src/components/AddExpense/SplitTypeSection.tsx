@@ -67,7 +67,7 @@ const PayerRow = ({ p, isPaying }: { p: Participant; isPaying: boolean }) => {
         <EntityAvatar entity={p} size={30} />
         <p className="ml-4 truncate">{displayName(p, currentUser?.id)}</p>
       </div>
-      {isPaying ? <Check className="h-6 w-6 text-cyan-500" /> : null}
+      {isPaying ? <Check className="text-primary h-6 w-6" /> : null}
     </AppDrawerClose>
   );
 };
@@ -401,7 +401,7 @@ const ParticipantRow = ({
       <UserAndAmount user={p} currency={currency} />
       {isBoolean ? (
         0n !== share ? (
-          <Check className="h-6 w-6 text-cyan-500" />
+          <Check className="text-primary h-6 w-6" />
         ) : null
       ) : isCurrency ? (
         <div className="flex w-1/2 items-center gap-1">

@@ -11,7 +11,8 @@ const compressImage = async (file: File, maxSizeMB: number) => {
   return imageCompression(file, {
     maxSizeMB,
     maxWidthOrHeight: 1920,
-    useWebWorker: true,
+    // The library's default worker imports a script from a public CDN.
+    useWebWorker: false,
     fileType: 'image/jpeg',
   });
 };
@@ -51,7 +52,10 @@ export const toImageSrc = (value?: string | null) => {
     return undefined;
   }
 
-  if (value.startsWith('http://') || value.startsWith('https://') || value.startsWith('/')) {
+  if (/^[a-z][a-z0-9+.-]*:|^\/\/|\\/i.test(value)) {
+    return undefined;
+  }
+  if (value.startsWith('/')) {
     return value;
   }
 

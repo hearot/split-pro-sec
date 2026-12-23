@@ -1,43 +1,47 @@
-# Docker Setup for Splitpro
+# Docker setup for split-pro-sec
 
-This guide covers Docker setup for Splitpro. You can choose between a production Docker Compose setup or a standalone container.
+## Production Docker Compose setup
 
-## Prerequisites
+Use Docker with Compose v2 and a complete checkout of
+[split-pro-sec](https://github.com/hearot/split-pro-sec). The
+[Compose file](prod/compose.yml) builds the application from the
+[Dockerfile](../Dockerfile) at the root of that checkout. Copying the Compose file
+alone leaves the source files outside the build context.
 
-Before you begin, ensure that you have the following installed:
-
-- Docker
-- Docker Compose
-
-## Production Docker Compose Setup
-
-This setup includes PostgreSQL and the Splitpro application.
-
-1. Download the Docker Compose file from the Splitpro repository: [compose.yml](https://github.com/oss-apps/split-pro/blob/main/docker/prod/compose.yml)
-2. Navigate to the directory containing the `compose.yml` file.
-3. Create a `.env` file in the same directory. Copy the contents of `.env.example`.
-4. Adjust the variables to your deployment (see [docs/CONFIGURATION.md](../docs/CONFIGURATION.md)).
-5. Run the following command to start the containers:
+1. Select the fork revision you intend to deploy. Keep private files and backups
+   outside the source tree. Compose loads runtime settings from `docker/prod/.env`.
+2. Configure [the database and authentication](../docs/CONFIGURATION.md). For an
+   existing installation, keep the same Compose project name and database settings.
+   Back up the database and uploads together before changing versions.
+3. From the repository root, build and start one application instance.
 
 ```bash
-docker-compose up -d
+cd docker/prod
+docker compose up -d --build
 ```
 
-This will start the PostgreSQL database and the Splitpro application containers.
+By default the application listens on port 3000. Use the same command in
+`docker/prod` after updating the checkout. The project still uses the `database`
+and `uploads` volumes and the same PostgreSQL image. Check the existing volume
+names before upgrading if you previously used a custom project name or overrides.
+Keep the volumes when replacing containers.
 
-6. Access the Splitpro application by visiting `http://localhost:3000` in your web browser.
+The bundled PostgreSQL image initializes `POSTGRES_USER` as a database administrator
+on a fresh volume. If `DATABASE_URL` uses that account, the app has administrator
+access. To use a restricted role, follow the
+[external database setup](#external--managed-postgresql-non-superuser).
 
 ### Test the production deployment
 
-From a repository checkout, run:
+Run the smoke tests from the repository root.
 
 ```bash
 pnpm test:docker                             # Build and smoke-test this checkout
 pnpm test:docker --e2e                       # Also run Chromium E2E against the production image
-pnpm test:docker --image ossapps/splitpro:latest
+pnpm test:docker --image "$TEST_IMAGE"       # Optionally pull a trusted application image
 ```
 
-Smoke checks need only Bash, curl, Docker, and Compose 2.24.4+; without pnpm, use
+Smoke checks use Bash, Git, curl, Docker and Compose 2.24.4+. Without pnpm, use
 `bash scripts/test-production-compose.sh`. The harness uses the production Compose file with
 an isolation override, disposable volumes, generated configuration, and loopback-only ports.
 It builds both repository Dockerfiles, matching the database version from production Compose.
@@ -97,21 +101,16 @@ GOOGLE_CLIENT_SECRET="<client-secret>"
 
 ## Other options
 
-There are of course other ways to run Splitpro with Docker. The above is the recommended production setup, but you can run it in other ways provided you know what you are doing.
-
-If you prefer a more minimal setup, you can run the Splitpro application in a standalone container and connect it to an external PostgreSQL database. In this case, you can pass the environment variables directly when running the container.
-
-Just make sure you install `pg_cron` if you want to use recurring transactions and currency/bank cache cleaning. If your database user is not a superuser, see the [External / managed PostgreSQL](#external--managed-postgresql-non-superuser) section below.
+For a standalone application container, build the image from the repository root
+with `docker build -t split-pro-sec:local .`. Pass the runtime environment to the
+container, mount uploads and prepare the
+[external PostgreSQL database](#external--managed-postgresql-non-superuser) before startup.
 
 ### Kubernetes
 
 Some community members have successfully deployed Splitpro on Kubernetes. You can check out their deployments:
 
 - https://github.com/gravelfreeman/talos/blob/main/clusters/main/kubernetes/apps/splitpro/app/helm-release.yaml
-
-## Success
-
-You have now successfully set up Splitpro using Docker. If you encounter any issues or have further questions, please seek assistance from the community.
 
 ## Migrating instance
 
@@ -184,31 +183,15 @@ See [Recurring transactions](../docs/RECURRING_TRANSACTIONS.md) for requirements
 
 ### External / managed PostgreSQL (non-superuser)
 
-SplitPro does not require superuser access at runtime. A regular database role is sufficient, provided `pg_cron` is installed and configured by your database administrator beforehand.
+Have the database administrator follow the
+[PostgreSQL prerequisites](../docs/CONFIGURATION.md#external-postgresql-prerequisites-pg_cron)
+before starting the fork. The application role owns its schema objects and manages its
+own jobs. It needs `cron.alter_job` and column-specific permissions for migrations.
+Remove the old `pg_read_all_settings` grant. The administrator copies the calendar zone
+to `splitpro.cron_timezone` on the database and refreshes it after a restore or zone change.
 
-**One-time setup (run as superuser / DB admin):**
-
-```sql
-CREATE EXTENSION IF NOT EXISTS pg_cron;
-GRANT USAGE ON SCHEMA cron TO <app_user>;
-GRANT SELECT, UPDATE, REFERENCES ON cron.job TO <app_user>;
-GRANT SELECT ON cron.job_run_details TO <app_user>;
-GRANT pg_read_all_settings TO <app_user>; -- read cron.timezone, which pg_cron limits to superusers
-```
-
-**Required PostgreSQL configuration** (`postgresql.conf`):
-
-```
-shared_preload_libraries = 'pg_cron'
-cron.database_name = '<your_splitpro_db>'
-cron.timezone = 'UTC'
-```
-
-UTC is the default; choose another IANA zone in `cron.timezone` if needed. Restart PostgreSQL after changing these settings.
-
-The migration that sets up recurring expenses uses `CREATE EXTENSION IF NOT EXISTS pg_cron`, which is a no-op when the extension is already installed — no superuser privileges are needed in that case. If the extension is missing and the app user is not a superuser, PostgreSQL will reject the `CREATE EXTENSION` call; ask your DB administrator to install it beforehand using the commands above.
-
-Jobs created by SplitPro run as the app user and are scoped to that user via `pg_cron`'s row-level security, so the app can only manage its own jobs. The `UPDATE` grant on `cron.job` is required for schedule migration and the row locks used by startup reconciliation.
+Start the fork image to apply the migrations automatically. Its bundled runner handles
+expenses from before the date-only migration with restricted permissions.
 
 ## Receipt storage
 

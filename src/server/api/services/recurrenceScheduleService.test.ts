@@ -28,11 +28,14 @@ describe('recurrence execution time', () => {
 
   it('reconciles changed jobs and leaves matching schedules alone', async () => {
     jest.replaceProperty(env, 'RECURRENCE_TIME', '06:35');
-    const query = jest.fn().mockResolvedValue([
-      { jobid: 1n, schedule: '0 0 $ * *' },
-      { jobid: 2n, schedule: '35 6 1 1 *' },
-      { jobid: 3n, schedule: '0 0 * * 0' },
-    ]);
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce([{ timeZone: 'UTC' }])
+      .mockResolvedValue([
+        { jobid: 1n, schedule: '0 0 $ * *' },
+        { jobid: 2n, schedule: '35 6 1 1 *' },
+        { jobid: 3n, schedule: '0 0 * * 0' },
+      ]);
     const execute = jest.fn().mockResolvedValue(1);
     jest
       .spyOn(db, '$transaction')
@@ -41,8 +44,9 @@ describe('recurrence execution time', () => {
       );
 
     expect(await reconcileRecurrenceSchedules()).toBe(2);
-    expect(query.mock.calls[0]![0].join('')).toContain('JOIN "ExpenseRecurrence"');
-    expect(query.mock.calls[0]![0].join('')).toContain('FOR UPDATE OF j');
+    expect(query.mock.calls[0]![0].join('')).toContain('public.splitpro_cron_timezone()');
+    expect(query.mock.calls[1]![0].join('')).toContain('JOIN "ExpenseRecurrence"');
+    expect(query.mock.calls[1]![0].join('')).toContain('FOR UPDATE OF j');
     expect(execute.mock.calls.map((call) => call.slice(1))).toEqual([
       [1n, '35 6 $ * *'],
       [3n, '35 6 * * 0'],
@@ -53,11 +57,46 @@ describe('recurrence execution time', () => {
     const execute = jest.fn();
     jest.spyOn(db, '$transaction').mockImplementationOnce(async (callback: any) =>
       callback({
-        $queryRaw: jest.fn().mockResolvedValue([{ jobid: 1n, schedule: '0 0 $ * *' }]),
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([{ timeZone: 'UTC' }])
+          .mockResolvedValue([{ jobid: 1n, schedule: '0 0 $ * *' }]),
         $executeRaw: execute,
       }),
     );
     expect(await reconcileRecurrenceSchedules()).toBe(0);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('does not reschedule any jobs if one recurrence has an invisible job', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce([{ timeZone: 'UTC' }])
+      .mockResolvedValueOnce([
+        { jobid: 1n, schedule: '35 6 * * *' },
+        { jobid: 2n, schedule: null },
+      ]);
+    const execute = jest.fn();
+    jest
+      .spyOn(db, '$transaction')
+      .mockImplementationOnce(async (callback: any) =>
+        callback({ $queryRaw: query, $executeRaw: execute }),
+      );
+
+    await expect(reconcileRecurrenceSchedules()).rejects.toThrow('inaccessible recurrence job 2');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('checks the calendar before touching jobs, even on a fresh instance', async () => {
+    const query = jest.fn().mockRejectedValue(new Error('Missing calendar'));
+    const execute = jest.fn();
+    jest
+      .spyOn(db, '$transaction')
+      .mockImplementationOnce(async (callback: any) =>
+        callback({ $queryRaw: query, $executeRaw: execute }),
+      );
+    await expect(reconcileRecurrenceSchedules()).rejects.toThrow('Missing calendar');
+    expect(query).toHaveBeenCalledTimes(1);
     expect(execute).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 {
-  "name": "SplitPro",
-  "short_name": "SplitPro",
-  "description": "Split Expenses with your friends for free. SplitPro is an open-source alternative for splitwise",
+  "name": "split-pro-sec",
+  "short_name": "split-pro-sec",
+  "description": "Share expenses and settle balances with friends.",
   "icons": [
     {
       "src": "/icons/ios/72.png",
@@ -26,25 +26,11 @@
       "type": "image/png"
     }
   ],
-  "theme_color": "#030711",
-  "background_color": "#030711",
+  "theme_color": "#10101b",
+  "background_color": "#10101b",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "screenshots": [
-    {
-      "src": "/Desktop.webp",
-      "type": "image/webp",
-      "sizes": "2910x1920",
-      "form_factor": "wide"
-    },
-    {
-      "src": "/hero.webp",
-      "type": "image/webp",
-      "sizes": "1125x2436",
-      "form_factor": "narrow"
-    }
-  ],
   "shortcuts": [
     {
       "short_name": "Add expense",

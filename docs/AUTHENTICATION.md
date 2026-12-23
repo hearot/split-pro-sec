@@ -5,7 +5,7 @@ Username and password login is not supported.
 
 ## Supported providers
 
-- Email (magic link)
+- Email (eight-digit code or single-use link)
 - OAuth (Authentik, Google)
 - OIDC (Keycloak, or other custom provider)
 
@@ -13,6 +13,7 @@ Username and password login is not supported.
 
 - `NEXTAUTH_SECRET`
 - `NEXTAUTH_URL`
+- `VERIFICATION_KEY` for email, independent of `NEXTAUTH_SECRET`. Generate each separately with `openssl rand -base64 32`.
 
 Provider-specific variables are listed in [CONFIGURATION](CONFIGURATION.md).
 
@@ -34,10 +35,22 @@ https://<your-domain>/api/auth/callback/tinyauth
 
 ## Provider setup notes
 
-### Email (magic link)
+### Email sign-in
 
-- Configure SMTP settings (`FROM_EMAIL`, `EMAIL_SERVER_*`).
-- Enable signups and invites if you want new users to join by email.
+Configure `FROM_EMAIL` and `EMAIL_SERVER_*`. Production uses TLS with certificate verification, implicit on port 465 and STARTTLS on other ports. Use the same HTTPS origin for `NEXTAUTH_URL` and the public login page. For an internal address set `NEXTAUTH_URL_INTERNAL` separately. Set `DISABLE_EMAIL_SIGNUP=true` to restrict access to existing accounts. Requests for unknown addresses then receive the normal acknowledgment without an email. Delivery time, throttling and outages can still make account activity observable.
+
+Enter the eight-digit code, including any leading zeroes, or open the link and press **Confirm sign-in**. Both expire after ten minutes. The link carries an independent 32-byte token in a fragment, removed before confirmation. The form sends credentials only in the body of a same-origin POST with NextAuth's CSRF cookie and token. GET requests cannot redeem a link. Both methods rely on one mailbox and provide a single factor.
+
+| Rolling window per normalized address | Sends | Checks against an active request |
+| ------------------------------------- | ----: | -------------------------------: |
+| One hour                              |     3 |                               10 |
+| One day                               |     6 |                               30 |
+
+PostgreSQL serializes changes per address. It holds a keyed SHA-256 digest for each credential, tied to the account, request and purpose. A successful check consumes both credentials. A replacement invalidates the previous pair when it commits. A refused resend leaves it usable. Delivery failures still count and revoke the affected request. Successful checks count too. HTTP 429 supplies `Retry-After` in seconds. A full table of 10,000 recently active addresses blocks additional addresses until capacity returns.
+
+Operate **one application instance**. Startup invalidates all pending requests, including restored and legacy tokens. Existing sessions and current rate limits survive. A failed revocation prevents startup. After restoring a backup, review existing sessions separately. The [NixOS module](../nix/split-pro.md) supports automatic key generation or systemd credentials.
+
+Keep request bodies, fragments, email and cookies out of proxy logs and analytics. Avoid email link tracking or rewriting. Case and surrounding spaces are ignored when finding an account. If multiple historical accounts normalize to the same address, sign-in for that address stops until the operator resolves the conflict. Accounts are never merged automatically.
 
 ### Google OAuth
 

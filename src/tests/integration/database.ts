@@ -12,6 +12,13 @@ const clientUrl = new URL(databaseUrl);
 clientUrl.searchParams.set('connection_limit', '1');
 export const db = new PrismaClient({ adapter: createDatabaseAdapter(clientUrl.toString()) });
 
+// Concurrency tests exercise the real pool while db keeps the suite's advisory lock.
+export const createConcurrentClient = () => {
+  const url = new URL(databaseUrl);
+  url.searchParams.set('connection_limit', '4');
+  return new PrismaClient({ adapter: createDatabaseAdapter(url.toString()) });
+};
+
 export const acquireDatabaseLock = async () => {
   const [result] = await db.$queryRaw<
     [{ locked: boolean }]
@@ -29,7 +36,8 @@ export const resetDatabase = async () => {
     "ExpenseParticipant", "ExpenseNote", "Expense", "ExpenseRecurrence",
     "GroupDefaultSplit", "GroupUser", "Group", "FriendDefaultSplit",
     "PushNotification", "CachedBankData", "CachedCurrencyRate", "Session",
-    "Account", "User", "VerificationToken", "Balance", "GroupBalance", "AppMetadata"
+    "Account", "User", "VerificationToken", "EmailVerification", "EmailVerificationEvent",
+    "Balance", "GroupBalance", "AppMetadata"
     RESTART IDENTITY CASCADE`);
   await db.$executeRaw`DELETE FROM cron.job_run_details`;
   await db.$executeRaw`DELETE FROM cron.job`;

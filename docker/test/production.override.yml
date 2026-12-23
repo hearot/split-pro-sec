@@ -9,6 +9,8 @@ services:
       - '127.0.0.1::5432'
 
   splitpro:
+    # The harness builds or pulls SMOKE_IMAGE explicitly, outside the temporary project.
+    build: !reset null
     container_name: !reset null
     image: ${SMOKE_IMAGE:?err}
     pull_policy: never

@@ -1,180 +1,59 @@
-<p align="center" style="margin-top: 12px">
-  <a href="https://splitpro.app">
-  <img width="100px"  style="border-radius: 50%;" src="https://splitpro.app/logo_circle.png" alt="SplitPro Logo">
-  </a>
+<div align="center">
 
-  <h1 align="center">SplitPro</h1>
-  <h2 align="center">An open source alternative to Splitwise</h2>
+<img src="./public/logo.svg" alt="" width="88" height="88">
 
-## About
+<h1>split-pro-sec</h1>
 
-SplitPro is a self-hosted, open source way to share expenses with friends. It is designed as a replacement for Splitwise.
+**Share expenses with friends and keep the records on your own server.**
 
-## Quick start
+[Original SplitPro](https://github.com/oss-apps/split-pro) · [Differences](#differences-from-splitpro) · [NixOS](#nixos) · [Documentation](#documentation) · [MIT license](./LICENSE)
 
-1. Use Docker Compose from [docker/prod/compose.yml](docker/prod/compose.yml).
-2. Copy `.env.example` to `.env` and configure auth, database, and uploads.
-3. Start the stack and log in to create your first account.
+</div>
 
-See [docker/README.md](docker/README.md) and [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the full setup steps.
+Split a dinner by shares, settle a group trip in more than one currency, or keep track of recurring bills. Friends can sign in by email and use the app from a browser or install it on their phone.
 
-## Core features
+This is an independent fork of **[SplitPro](https://github.com/oss-apps/split-pro)** by OSS Apps and its contributors. [@hearot](https://github.com/hearot) maintains this fork. Thanks to the original team for the app, its NixOS module and the tests we build on.
 
-- Add expenses with a friend or a group.
-- Split methods: equal, percentage, share, exact, adjustments, and settlements.
-- Categories, currencies, dates, and receipt attachments (stored locally).
-- Negative expenses are supported for refunds and corrections.
-- PWA support with push notifications.
-- Activity feed with edits and deletions.
-- Detailed balances per person and per group.
+> [!IMPORTANT]
+> **Before upgrading** · These changes are in the fork's source. Check the [fork releases](https://github.com/hearot/split-pro-sec/releases) before deploying. Upstream images and inherited tags contain the original code. Email sign-in requires a separate verification key. Back up the database and uploads together before running the new migrations.
 
-## UI preview
+## Differences from SplitPro
 
-![SplitPro banner](public/og_banner.png)
+The baseline is [SplitPro v2.2.0](https://github.com/oss-apps/split-pro/releases/tag/v2.2.0). Both projects support group balances, settlements, receipts, recurring expenses, multiple currencies and a native NixOS module.
 
-![Desktop balances view](public/Desktop.webp)
+| Area               | SplitPro v2.2.0                                            | split-pro-sec                                                                                                       |
+| ------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Appearance         | Cyan accents in dark mode                                  | Lilac in dark mode and plum in light mode. Balance colors stay green and orange                                     |
+| Project links      | Upstream project and hosted service                        | Self-hosted installation, with links to the fork and original source                                                |
+| Email codes        | Five alphanumeric characters                               | Eight digits from Node’s cryptographic random number generator. PostgreSQL stores keyed digests                     |
+| Sign-in links      | The link carries the code you can type                     | Independent 32-byte token, explicit confirmation and a CSRF-protected POST. Either method consumes both credentials |
+| Expiry             | 24 hours                                                   | 10 minutes. A new accepted request or a server restart invalidates pending credentials                              |
+| Limits             | No per-address attempt counter in the email flow           | 3 messages and 10 checks per hour, 6 messages and 30 checks per day. Rolling counters survive restarts              |
+| Recurring expenses | The native module grants access to all PostgreSQL settings | The database supplies the calendar zone alone. Startup checks the owner and database of each job                    |
+| Images             | Remote image hosts allowed by wildcard                     | Local images, generated avatar fallbacks and no Next.js image optimizer                                             |
+| Distribution       | Upstream releases and container images                     | Nix flake and Docker builds from this checkout                                                                      |
 
-![Mobile balances view](public/hero.webp)
+## NixOS
 
-## Usage overview
+The [module guide](./nix/split-pro.md) describes `services.split-pro`. Import `inputs.split-pro-sec.nixosModules.default` from the reviewed fork revision. The module selects the matching package.
 
-### 1) Expenses, balances, and activity
+- Choose a canonical HTTPS URL and configure at least one sign-in provider. For email use `auth.secretFile` and `auth.verificationKeyFile`, or let the module generate independent keys on first start.
+- Use PostgreSQL with `pg_cron` for recurring expenses. If you already manage PostgreSQL, review the [database options](./nix/split-pro.md) before enabling local setup.
+- Back up both the database and the upload directory. A database dump alone leaves out receipts and avatars.
+- Before closing email registration, make sure the people who need access already have accounts.
+- Run one application instance. Read [how sign-in and restarts work](./docs/AUTHENTICATION.md#email-sign-in) and the [upgrade instructions](./docs/CONFIGURATION.md#external-postgresql-prerequisites-pg_cron).
 
-Create expenses with categories, currencies, dates, and receipt attachments. SplitPro supports negative expenses for refunds and corrections. View per-person balances, detailed group balances, and an activity feed that includes edits and deletions.
+## Documentation
 
-### 2) Application info
+| Task                                         | Guide                                                                                                     |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Configure the server and email sign-in       | [Configuration](./docs/CONFIGURATION.md) · [Authentication](./docs/AUTHENTICATION.md)                     |
+| Track recurring bills and convert currencies | [Recurring expenses](./docs/RECURRING_TRANSACTIONS.md) · [Exchange rates](./docs/CURRENCY_CONVERSIONS.md) |
+| Connect a client or import data              | [REST API](./docs/API.md) · [Bank transactions](./docs/BANK_TRANSACTIONS.md)                              |
+| Work on the code                             | [Contributing](./CONTRIBUTING.md) · [Testing](./docs/testing-strategy.md)                                 |
 
-SplitPro is a PWA and that is the recommended way to use the app. It supports push notifications for new expenses and updates, but push delivery requires additional configuration. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+## Releases and attribution
 
-### 3) Groups
+Fork tags use the upstream version followed by `-sec.N`. Each release will identify its upstream base, changes and database migration requirements. The [original repository](https://github.com/oss-apps/split-pro) remains the place to follow upstream development.
 
-Groups are the primary way to use SplitPro. You can invite friends by email, or add them directly if they are already in your friends list. Group debt simplification is optional, and the group balance view provides a detailed breakdown.
-
-### 4) Data utilities
-
-Splitwise import supports friends and groups (partial import). Expenses themselves are not imported yet. You can export data from the balances view and account settings.
-
-### 5) Translations
-
-Translations are managed in Weblate. When a language reaches 100%, it is enabled in the next update.
-
-### 6) Authentication
-
-SplitPro uses NextAuth. At least one provider must be configured.
-
-- Email sign-in (magic link)
-- OAuth (Google)
-- OIDC (Authentik, Keycloak, or custom OIDC)
-
-Username/password login is not supported. You can lock down an instance by disabling signups and invites. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) and [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) for details.
-
-### 7) Currency conversions
-
-SplitPro can display balances in a single currency, convert expense amounts, and convert group balances. Provider availability and rate limits depend on the configured rate provider. See [docs/CURRENCY_CONVERSIONS.md](docs/CURRENCY_CONVERSIONS.md).
-
-### 8) Recurring transactions
-
-Recurring expenses require a PostgreSQL database with the `pg_cron` extension. We publish a prebuilt Postgres image with `pg_cron`; example usage is in [docker/prod/compose.yml](docker/prod/compose.yml). If you use another database, you must enable the extension and adjust configuration. A non-superuser database role is supported when `pg_cron` is preinstalled; see [docker/README.md#external--managed-postgresql-non-superuser](docker/README.md#external--managed-postgresql-non-superuser) and [docs/CONFIGURATION.md#external-postgresql-prerequisites-pg_cron](docs/CONFIGURATION.md#external-postgresql-prerequisites-pg_cron). See [docs/RECURRING_TRANSACTIONS.md](docs/RECURRING_TRANSACTIONS.md).
-
-### 9) Bank transaction integration
-
-Bank integration allows you to load transactions from providers like Plaid and convert them into expenses. This feature was provided by @alexanderwassbjer, who is currently maintaining related issues. See [docs/BANK_TRANSACTIONS.md](docs/BANK_TRANSACTIONS.md).
-
-## Limitations and notes
-
-- SplitPro computes balances from expenses on the fly using database views. Expenses are the source of truth, which keeps balances consistent and trustworthy. For self hosted deployments the efficiency of database aggregations is entirely sufficient, but please do report any performance issues.
-- Recurring transactions require `pg_cron`, which does not support cron ranges or lists.
-- Currency conversion accuracy and coverage depend on the selected provider.
-- Receipts are stored on local disk; make sure your uploads volume is persistent.
-
-## Supporting docs
-
-- [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
-- [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md)
-- [docs/MIGRATING_FROM_V1.md](docs/MIGRATING_FROM_V1.md)
-- [docs/CURRENCY_CONVERSIONS.md](docs/CURRENCY_CONVERSIONS.md)
-- [docs/RECURRING_TRANSACTIONS.md](docs/RECURRING_TRANSACTIONS.md)
-- [docs/BANK_TRANSACTIONS.md](docs/BANK_TRANSACTIONS.md)
-- [docs/API.md](docs/API.md)
-- [docker/README.md](docker/README.md)
-
-## Versions
-
-SplitPro is for self hosting. To get the most recent features, build an image from source. Stabilized changes (GitHub releases) are available as Docker images on DockerHub and GHCR. The hosted instance at https://splitpro.app is managed in [oss-apps/split-pro-cloud](https://github.com/oss-apps/split-pro-cloud).
-
-## Why
-
-Splitwise is one of the best apps to add expenses and bills.
-
-We understand that every app needs to make money, after all, lots of effort has been put into Splitwise. The main problem is how they implemented this.
-
-Monetising on pro features or ads is fine, but asking money for adding expenses (core feature) is frustrating.
-
-We were searching for other open-source alternatives (Let's be honest, any closed-source product might do the same and we don't have any reason to believe otherwise).
-
-We managed to find a good app [spliit.app](https://spliit.app/) by [Sebastien Castiel](https://scastiel.dev/) but it's not a complete replacement and didn't suit my workflow sadly. Check it out to see if it fits you.
-
-## Translations
-
-The app translations are managed using [a Weblate project](https://hosted.weblate.org/projects/splitpro/).
-You can easily add missing translations, fix issues you find and a new language! Just be aware that a new language
-also needs to be added in the code and open an issue for that once you finish translating the files.
-Here is the current state of translation:
-
-<a href="https://hosted.weblate.org/engage/splitpro/">
-<img src="https://hosted.weblate.org/widget/splitpro/multi-auto.svg" alt="Translation status" />
-</a>
-
-## FAQ
-
-#### How numerically stable is the internal logic?
-
-All numbers are stored in the DB as `BigInt` data, with no floats what so ever, safeguarding your expenses from rounding errors or lack of precision. This holds true for currencies with large nominal values that might outgrow the safe range of JS number type.
-
-#### How are leftover pennies handled?
-
-In case of an expense that cannot be split evenly, leftover amounts are distributed deterministically across participants, based on amount and date.
-
-#### Currency rate providers
-
-See [docs/CURRENCY_CONVERSIONS.md](docs/CURRENCY_CONVERSIONS.md) for provider details and limits.
-
-## Getting started
-
-### Deployment with Docker
-
-We provide Docker images on DockerHub and GHCR.
-
-- https://hub.docker.com/r/ossapps/splitpro
-- https://ghcr.io/oss-apps/splitpro
-
-For setup instructions, see [docker/README.md](docker/README.md). For environment variables, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
-
-### Deployment as Proxmox LXC
-
-Thanks to @johanngrobe there is now also a Proxmox Community Script available [here](https://community-scripts.org/scripts/split-pro).
-
-### Development and contributing
-
-See the [CONTRIBUTING.md](CONTRIBUTING.md) document.
-
-## Sponsors
-
-We are grateful for the support of our sponsors.
-
-### Our Sponsors
-
-<a href="https://hekuta.net/en" target="_blank">
-  <img src="https://avatars.githubusercontent.com/u/70084358?v=4" alt="hekuta" style="width:60px;height:60px;">
-</a>
-<a href="https://github.com/igorrrpawlowski"><img src="https:&#x2F;&#x2F;github.com&#x2F;igorrrpawlowski.png" width="60px" alt="User avatar: igorrrpawlowski" /></a>
-<a href="https://github.com/probeonstimpack"><img src="https:&#x2F;&#x2F;github.com&#x2F;probeonstimpack.png" width="60px" alt="User avatar: Marcel Szmeterowicz" /></a>
-<a href="https://github.com/mexicanhatman"><img src="https://avatars.githubusercontent.com/u/78694887?v=4" width="60px" alt="User avatar: mexicanhatman" /></a>
-<a href="https://github.com/felixdz"><img src="https://avatars.githubusercontent.com/u/11851415?v=4" width="60px" alt="User avatar: FelixDz" /></a>
-<a href="https://github.com/pchampio"><img src="https://avatars.githubusercontent.com/u/7476655?v=4" width="60px" alt="User avatar: pchampio" /></a>
-<a href="https://github.com/j4nsen"><img src="https://avatars.githubusercontent.com/u/3029093?v=4" width="60px" alt="User avatar: J4nsen" /></a>
-<a href="https://github.com/nachogrxdev"><img src="https://avatars.githubusercontent.com/u/36232789?v=4" width="60px" alt="User avatar: nachogrxdev" /></a>
-
-## Star History
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=oss-apps/split-pro&type=Date)](https://star-history.dera.page/#oss-apps/split-pro&Date)
+Released under the [MIT license](./LICENSE). Copyright © 2024 OSS Apps.

@@ -116,65 +116,65 @@
 }
 
 :root {
-  --background: hsl(0 0% 100%);
+  --background: #ffffff;
   --foreground: hsl(224 71.4% 4.1%);
 
-  --card: hsl(0 0% 100%);
+  --card: #ffffff;
   --card-foreground: hsl(224 71.4% 4.1%);
 
-  --popover: hsl(0 0% 100%);
+  --popover: #ffffff;
   --popover-foreground: hsl(224 71.4% 4.1%);
 
-  --primary: hsl(220.9 39.3% 11%);
-  --primary-foreground: hsl(210 20% 98%);
+  --primary: #624197;
+  --primary-foreground: #ffffff;
 
-  --secondary: hsl(220 14.3% 95.9%);
+  --secondary: #f3f2f7;
   --secondary-foreground: hsl(220.9 39.3% 11%);
 
-  --muted: hsl(220 14.3% 95.9%);
-  --muted-foreground: hsl(220 8.9% 46.1%);
+  --muted: #f3f2f7;
+  --muted-foreground: #585669;
 
-  --accent: hsl(220 14.3% 95.9%);
-  --accent-foreground: hsl(220.9 39.3% 11%);
+  --accent: #f0ebfb;
+  --accent-foreground: #34224f;
 
   --destructive: hsl(0 84.2% 60.2%);
   --destructive-foreground: hsl(210 20% 98%);
 
-  --border: hsl(220 13% 91%);
-  --input: hsl(220 13% 91%);
-  --ring: hsl(224 71.4% 4.1%);
+  --border: #e6e2ee;
+  --input: #d0cbde;
+  --ring: #734caa;
 
   --radius: 0.5rem;
 }
 
 .dark {
-  --background: hsl(224 71.4% 4.1%);
+  --background: #10101b;
   --foreground: hsl(222 2% 83%);
 
-  --card: hsl(224 71.4% 4.1%);
+  --card: #171725;
   --card-foreground: hsl(210 20% 98%);
 
-  --popover: hsl(224 71.4% 4.1%);
+  --popover: #171725;
   --popover-foreground: hsl(210 20% 98%);
 
-  --primary: hsl(189 94% 43%);
-  --primary-foreground: hsl(220.9 39.3% 11%);
+  --primary: #bfa9f5;
+  --primary-foreground: #161025;
 
-  --secondary: hsl(215 27.9% 16.9%);
+  --secondary: #232333;
   --secondary-foreground: hsl(210 20% 98%);
 
-  --muted: hsl(215 27.9% 16.9%);
-  --muted-foreground: hsl(217.9 10.6% 64.9%);
+  --muted: #232333;
+  --muted-foreground: #b2afc6;
 
-  --accent: hsl(215 27.9% 16.9%);
-  --accent-foreground: hsl(210 20% 98%);
+  --accent: #29233c;
+  --accent-foreground: #f4f1ff;
 
   --destructive: hsl(0 74% 42%);
   --destructive-foreground: hsl(210 20% 98%);
 
-  --border: hsl(215 27.9% 16.9%);
-  --input: hsl(215 27.9% 16.9%);
-  --ring: hsl(221 39% 11%);
+  --border: #2d2b40;
+  --input: #494560;
+  --ring: #bfa9f5;
 }
 
 @layer base {
@@ -231,8 +231,8 @@ input[type='number'] {
   width: 100px;
   height: 100%;
   box-shadow:
-    0 0 10px #29d,
-    0 0 5px #29d;
+    0 0 10px var(--primary),
+    0 0 5px var(--primary);
   opacity: 1;
 
   -webkit-transform: rotate(3deg) translate(0px, -4px);
@@ -255,8 +255,8 @@ input[type='number'] {
   box-sizing: border-box;
 
   border: solid 2px transparent;
-  border-top-color: #29d;
-  border-left-color: #29d;
+  border-top-color: var(--primary);
+  border-left-color: var(--primary);
   border-radius: 50%;
 
   -webkit-animation: nprogress-spinner 400ms linear infinite;

@@ -14,7 +14,8 @@ export const db =
   (await (async () => {
     const prisma = new PrismaClient({
       adapter: createDatabaseAdapter(env.DATABASE_URL),
-      log: 'development' === env.NODE_ENV ? ['error', 'warn'] : ['error'],
+      // Prisma can include supplied values in query errors. Keep diagnostics at the call site.
+      log: 'development' === env.NODE_ENV ? ['warn'] : [],
     });
     return prisma;
   })());

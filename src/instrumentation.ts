@@ -20,19 +20,20 @@ export async function register() {
       // Repeating a partially completed migration could repeat those side effects.
       await waitForDatabase(checkDatabaseConnection);
       await runMigrations();
+      // Single-instance service. Restoring a backup must never restore a usable challenge.
+      const { invalidateEmailVerifications } = await import('./server/emailVerification');
+      await invalidateEmailVerifications();
+      if (!env.TEST_MODE) {
+        const { reconcileRecurrenceSchedules } =
+          await import('./server/api/services/recurrenceScheduleService');
+        const updatedSchedules = await reconcileRecurrenceSchedules();
+        console.info(`Updated ${updatedSchedules} recurrence schedules to ${env.RECURRENCE_TIME}`);
+      }
+      const { validateAuthEnv } = await import('./server/auth');
+      validateAuthEnv();
     } catch (error) {
       await terminateAfterMigrationFailure(error);
     }
-
-    if (!env.TEST_MODE) {
-      const { reconcileRecurrenceSchedules } =
-        await import('./server/api/services/recurrenceScheduleService');
-      const updatedSchedules = await reconcileRecurrenceSchedules();
-      console.info(`Updated ${updatedSchedules} recurrence schedules to ${env.RECURRENCE_TIME}`);
-    }
-
-    const { validateAuthEnv } = await import('./server/auth');
-    validateAuthEnv();
 
     const { checkRecurrenceNotifications } =
       await import('./server/api/services/notificationService');
